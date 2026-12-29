@@ -23,8 +23,9 @@ import subprocess
 import sys
 import tempfile
 import threading
+import xml.etree.ElementTree as ET
 import zlib
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -100,6 +101,21 @@ class Stub(BaseHTTPRequestHandler):
             if "scene" in body:
                 validate(body["scene"])
             self.send(200, {"png": png(300, 200, (250, 250, 250)), "width": 300, "height": 200, "tikz": ""})
+
+
+class Static(SimpleHTTPRequestHandler):
+    """The repository on a plain static host, as on GitHub Pages: no API, 404 is an HTML page."""
+    requests = []
+
+    def __init__(self, *a):
+        super().__init__(*a, directory=str(ROOT))
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        Static.requests.append(self.path)
+        super().do_GET()
 
 
 # ----------------------------------------------------------------- helpers
@@ -540,6 +556,131 @@ def check_persistence(s):
     eq(s.scene(), FIXTURE, "open .json")
 
 
+def export(s, kind):
+    s.page.locator("#export").click()
+    with s.page.expect_download() as d:
+        s.page.locator("#" + kind).click()
+    return d.value.suggested_filename, Path(d.value.path()).read_bytes()
+
+
+def pixels(s, data):
+    """Width, height, and the colours at the corner and in the middle of a PNG, read by the browser."""
+    return s.js("(async () => { const i = new Image(); i.src = 'data:image/png;base64," + base64.b64encode(data).decode() + """'; await i.decode();
+      const c = document.createElement('canvas'); c.width = i.width; c.height = i.height;
+      const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(i, 0, 0);
+      return [i.width, i.height, [...g.getImageData(0, 0, 1, 1).data], [...g.getImageData(i.width >> 1, i.height >> 1, 1, 1).data]]; })()""")
+
+
+def check_export(s, shots):
+    p, svg = s.page, "{http://www.w3.org/2000/svg}"
+    p.locator("#export").click()
+    p.locator("#svg").click()
+    ok("nothing" in p.locator("#toast").inner_text(), "an empty sheet is not exported")
+
+    box = {"id": "a", "shape": "rectangle", "x": 100, "y": 50, "minw": 40, "minh": 20, "draw": "#FF0000", "fill": "#00FF00", "width": "ultra thick"}
+    s.load({"version": 1, "nodes": [box], "edges": []})
+    margin, line = 4 * 25.4 / 72.27, 1.6 * 25.4 / 72.27              # mm
+    want = (40 + line + 2 * margin, 20 + line + 2 * margin)
+    seen = []
+    for zoom in (0.2, 3):                                            # zoom, selection and grid leave no trace
+        s.js(f"view.z = {zoom}, select(['a'])")
+        name, data = export(s, "svg")
+        seen.append(data)
+    eq((name, seen[0] == seen[1]), ("figure.svg", True), "the same picture at every zoom")
+    root = ET.fromstring(data)
+    eq([e.tag for e in root], [svg + "rect"], "the shape and nothing else")
+    for key, mm in zip(("width", "height"), want):
+        ok(abs(float(root.get(key)[:-2]) - mm) < 0.01, f"tight {key}: {root.get(key)}, expected {mm:.3f}mm")
+    name, data = export(s, "png")
+    w, h, corner, middle = pixels(s, data)
+    eq((name, w, h), ("figure.png", math.ceil(want[0] * 12), math.ceil(want[1] * 12)), "PNG at 3x")
+    eq((corner, middle), ([255, 255, 255, 255], [0, 255, 0, 255]), "white paper, green box")
+
+    s.load(FIXTURE)
+    root = ET.fromstring(export(s, "svg")[1])
+    ok("not exact" in p.locator("#toast").inner_text(), "says that labels are not exact")
+    texts = ["".join(e.itertext()) for e in root.iter(svg + "text")]
+    ok("Start" in texts, f"labels are there: {texts}")
+    ok(all(e.get("font-family").endswith("serif") for e in root.iter(svg + "text")), "generic serif as a fallback")
+    if shots:
+        (shots / "export.png").write_bytes(export(s, "png")[1])
+        (shots / "export.svg").write_bytes(export(s, "svg")[1])
+
+    evil = "</text><script>alert(1)</script><image href=\"http://example.com/x\"/>\x01"
+    s.load({"version": 1, "nodes": [dict(box, label=evil.replace("\x01", "")), {"id": "b", "shape": "circle", "x": 0, "y": 0, "label": "\\parbox{20mm}{<b onload='x'>}"}],
+            "edges": [{"from": "a", "to": "b", "label": evil.replace("\x01", "")}]})
+    s.js("scene.nodes[0].label = scene.nodes[0].label + String.fromCharCode(1), labelCache.clear(), renderCanvas()")
+    root = ET.fromstring(export(s, "svg")[1])                        # well-formed, or this raises
+    eq({e.tag.replace(svg, "") for e in root.iter()} - {"rect", "g", "text", "path", "polygon"}, {"svg"}, "labels stay text")
+    ok(not any("href" in k or k.startswith("on") for e in root.iter() for k in e.attrib), "no references, no handlers")
+    eq(export(s, "png")[1][:4], b"\x89PNG", "and the PNG is made")
+
+    p.locator("#export").click()
+    p.keyboard.press("Escape")
+    ok(p.locator("#exportmenu").is_hidden(), "Escape closes the menu")
+
+
+def check_tex_files(s):
+    p = s.page
+
+    def put(name, text):
+        p.locator("#file").set_input_files({"name": name, "mimeType": "", "buffer": text.encode()})
+        p.wait_for_timeout(300)
+    put("rates.v2.tex", wrap_document(to_tikz(FIXTURE)))
+    eq((s.scene(), s.undo_depth()), (FIXTURE, 1), "our .tex file opens in one step")
+    with p.expect_download() as d:
+        p.locator("#tex").click()
+    eq((d.value.suggested_filename, Path(d.value.path()).read_text("utf-8")), ("rates.v2.tex", wrap_document(to_tikz(FIXTURE))), "and is written back the same")
+    eq(export(s, "svg")[0], "rates.v2.svg", "pictures are named after it")
+    s.load({"version": 1, "nodes": [], "edges": []})
+    put("paper.tex", "\\documentclass{article}\n\\begin{document}\nText\n" + to_tikz(FIXTURE) + "\\end{document}\n")
+    eq(s.scene(), FIXTURE, "our picture inside a paper")
+    ok("Only the picture" in p.locator("#toast").inner_text(), "says that the rest stays behind")
+    put("other.tex", FOREIGN)
+    eq((s.scene(), s.code()), (FIXTURE, FOREIGN), "foreign TikZ is shown, the canvas stays")
+    ok(p.locator("#codemsg").is_visible(), "with a message")
+    p.locator("#undo").click()
+    eq((s.scene(), s.code()), (FIXTURE, to_tikz(FIXTURE)), "undo takes it away")
+    p.locator("#new").click()
+    s.load(FIXTURE)
+    eq(export(s, "svg")[0], "figure.svg", "a new sheet has no name")
+
+
+def check_alone(s, asked):
+    """The page without its server. asked(): the paths requested so far."""
+    p, start = s.page, asked()
+    foot = p.locator("#foot").inner_text()
+    ok("stay in this browser" in foot and "preview" in foot and "import" in foot, foot)
+    eq(p.locator("#foot a").get_attribute("href"), "https://github.com/hamedkhalilian/tikz-studio", "link to the local version")
+    p.keyboard.press("r")
+    s.drag((-50, 30), (-20, 20))
+    p.keyboard.type("$x$")
+    p.keyboard.press("Enter")
+    ok("$x$" in s.code(), "canvas to code")
+    s.type_code(to_tikz(FIXTURE))
+    eq(s.scene(), FIXTURE, "code to canvas")
+    s.type_code(FOREIGN)
+    ok(p.locator("#import").is_hidden() and "local version" in p.locator("#codemsg").inner_text(), "import: says what is missing")
+    p.locator("#tab-preview").click()
+    ok("local version" in p.locator("#preview").inner_text(), "preview: says what is missing")
+    p.locator("#tab-code").click()
+    for _ in range(3):
+        s.js("window.dispatchEvent(new Event('focus'))")
+    p.wait_for_timeout(300)
+    eq(asked(), start, "no request after loading")
+    p.reload()
+    p.wait_for_timeout(300)
+    eq((s.scene(), s.code()), (FIXTURE, FOREIGN), "autosave")
+    p.locator("#discard").click()
+    p.locator("#new").click()
+    s.js("undoStack.length = 0")
+    check_tex_files(s)
+    p.locator("#new").click()
+    s.js("view.z = 1, 0")
+    check_export(s, None)
+    return asked()[len(start):]
+
+
 def check_keyboard(s):
     p = s.page
     s.load(FIXTURE)
@@ -794,20 +935,22 @@ def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
 
-        def open_page(**kw):
+        def open_page(base=url, **kw):
             ctx = browser.new_context(accept_downloads=True, **kw)
             page = ctx.new_page()
             # the 422 of the TeX-error check is logged by the browser itself
             page.on("console", lambda m: problems.append(m.text) if m.type in ("error", "warning") and "422" not in m.text else None)
             page.on("pageerror", lambda e: problems.append(str(e)))
             page.on("dialog", lambda d: (problems.append("dialog: " + d.message), d.dismiss()))
-            page.on("request", lambda r: problems.append("outside request: " + r.url) if not r.url.startswith((url, "data:", "blob:", "file:")) else None)
+            page.on("request", lambda r: problems.append("outside request: " + r.url) if not r.url.startswith((base, "data:", "blob:", "file:")) else None)
             return page
 
         checks = [check_draw_and_edit, check_edges, check_code, check_pending_input, check_undo, check_multi, check_untrusted,
-                  lambda s: check_import(s, args.shots), check_nothing_is_lost, check_preview, check_persistence, check_keyboard, check_tools_and_hints]
+                  lambda s: check_import(s, args.shots), check_nothing_is_lost, check_preview, check_persistence, check_keyboard, check_tools_and_hints,
+                  lambda s: check_export(s, args.shots), check_tex_files]
         names = ["draw, connect, move, resize", "edges: bend and reconnect", "code panel", "typed but not yet confirmed", "undo and redo", "multi-select, align, inspector",
-                 "untrusted labels", "import: all outcomes", "nothing is lost", "preview and TeX errors", "autosave and files", "keyboard only", "tool names, rounded, locked tools, hints"]
+                 "untrusted labels", "import: all outcomes", "nothing is lost", "preview and TeX errors", "autosave and files", "keyboard only", "tool names, rounded, locked tools, hints",
+                 "export as SVG and PNG", "open and download .tex"]
         for name, check in zip(names, checks):
             page = open_page(viewport={"width": 1400, "height": 860})
             page.goto(url)
@@ -833,7 +976,47 @@ def main():
         passed += 1
         print("ok    without a server, from file://")
 
+        static = ThreadingHTTPServer(("127.0.0.1", 0), Static)            # a static host: only files, no TikZ Studio server
+        threading.Thread(target=static.serve_forever, daemon=True).start()
+        base, pages = f"http://127.0.0.1:{static.server_port}/", "https://hamedkhalilian.github.io/tikz-studio/"
+        asked = []
+
+        def host(route):                                                  # the same files under the https address of GitHub Pages
+            path = route.request.url[len(pages):]
+            asked.append(path)
+            file = ROOT / (path or "index.html")
+            if file.is_file():
+                route.fulfill(status=200, content_type="text/html; charset=utf-8", body=file.read_bytes())
+            else:
+                route.fulfill(status=404, content_type="text/html", body="<h1>404</h1>")
+        for name, at, paths, first in (("static host", base, lambda: list(Static.requests), ["/", "/tikzscene/studio.html"]),
+                                       ("https address of GitHub Pages (simulated)", pages, lambda: list(asked), ["", "tikzscene/studio.html"])):
+            page = open_page(base=at, viewport={"width": 1400, "height": 860})
+            if at == pages:
+                page.route(pages + "**", host)
+            page.goto(at)
+            page.wait_for_url(at + "tikzscene/studio.html")
+            page.wait_for_function("() => document.querySelector('#foot').textContent")
+            try:
+                eq(paths(), first, "the root leads to the editor, and nothing else is requested")
+                eq(check_alone(Studio(page), paths), first[1:], "one request for the reload, none to an API")
+                passed += 1
+                print("ok    without a server,", name)
+            except Exception as exc:
+                problems.append(f"{name}: {type(exc).__name__}: {exc}")
+                print("FAIL ", name)
+            page.context.close()
+        static.shutdown()
+
         if args.shots:
+            for width in (1280, 390):
+                page = open_page(viewport={"width": width, "height": 844})
+                page.goto(url)
+                page.locator("#examples").select_option("flow")
+                page.locator("#export").click()
+                ok(page.evaluate("document.documentElement.scrollWidth") <= width, "no sideways scrolling")
+                page.screenshot(path=str(args.shots / f"toolbar-{width}.png"))
+                page.context.close()
             for name, kw in (("light", {}), ("dark", {"color_scheme": "dark"}), ("phone", {"viewport": {"width": 390, "height": 844}, "has_touch": True, "is_mobile": True})):
                 page = open_page(**{"viewport": {"width": 1400, "height": 860}, **kw})
                 page.goto(url)

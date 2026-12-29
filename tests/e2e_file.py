@@ -49,6 +49,10 @@ def main():
         ready()
         eq(p.evaluate("scene"), SCENE, "the file is on the canvas")
         eq((p.locator("#save").inner_text(), p.evaluate("undoStack.length")), ("Saved flow.tex", 0), "nothing to save, nothing to undo")
+        for kind in ("svg", "png"):
+            p.locator("#export").click()
+            with p.expect_download() as dl: p.locator("#" + kind).click()
+            eq((dl.value.suggested_filename, p.locator("#save").inner_text()), ("flow." + kind, "Saved flow.tex"), f"{kind.upper()} export: named after the file, which stays as it is")
         # drag node b with the mouse, save with Ctrl+S
         xy = p.evaluate("(()=>{const r=canvas.getBoundingClientRect(),n=nodeById('b');return [r.x+view.x+n.x*PX*view.z,r.y+view.y-n.y*PX*view.z,20*PX*view.z]})()")
         p.mouse.move(xy[0], xy[1]); p.mouse.down(); p.mouse.move(xy[0], xy[1] - xy[2] / 2); p.mouse.move(xy[0], xy[1] - xy[2]); p.mouse.up()

@@ -8,6 +8,8 @@ Draw a figure and get its TikZ, or paste TikZ and tune it with the mouse. One sm
 * **Go back.** Open the code again, a year later, and carry on with the mouse. No extra project file.
 * **Import** TikZ that somebody else wrote, with loops and styles. TeX itself reports the positions, and the result is compared with the original.
 
+**[Try it online](https://hamedkhalilian.github.io/tikz-studio/)**, nothing to install: drawing, code and export work there, and figures stay in your browser. The TeX preview and the import need the local version below.
+
 [Full demo video (1:37)](docs/demo.mp4) · [How it works, explained from the beginning (PDF)](docs/paper/tikz-studio.pdf)
 
 It is young: rectangles, circles, ellipses, text and arrows between them. No diamond, free lines or plots yet. Tested on Linux with Chrome; Windows with WSL has not been tested systematically.
@@ -41,6 +43,8 @@ Without a server, `tikzscene/studio.html` also opens by double click: drawing an
 | draw an arrow | press `G`, then drag from one shape to another |
 | bend an arrow | pull the dot in its middle |
 | copy a shape | `Ctrl+D` |
+
+**Export** saves the drawing as SVG (transparent) or PNG (white, 3x size). It is made from the canvas, so labels are close to LaTeX but not exact; for exact text use **Download .tex**.
 
 ### Editing a file in place
 
