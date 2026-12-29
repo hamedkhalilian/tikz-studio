@@ -29,6 +29,21 @@ WIDTHS = ("ultra thin", "very thin", "semithick",   # "thin" = TikZ default,
           "thick", "very thick", "ultra thick")     # so it is never stored
 ARROWS = ("->", "<-", "<->")                        # absent = plain line
 
+TIPS = {                                            # absent = Stealth, our default
+    "to": "To",
+    "latex": "Latex",
+    "twoheads": "To[] To[]",
+    "hookleft": "Hooks[left]",
+    "hookright": "Hooks[right]",
+    "bar": "Bar",
+    "tail": "To[reversed]",
+    "triangle": "Triangle[open]",
+    "dot": "Circle",
+    "ring": "Circle[open]",
+    "half": "To[left]",
+}
+DASHES = ("densely dashed", "dotted", "densely dotted", "dashdotted")   # `dashed` has its own field
+
 XY_MAX = 500       # mm, |x| and |y|: a 1 m canvas, far beyond any page
 SIZE_MAX = 300     # mm, minimum width / height
 BEND_MAX = 90      # degrees
@@ -44,7 +59,7 @@ NAMED_INV = {name: hex6 for hex6, name in NAMED.items()}
 NODE_KEYS = frozenset({"id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill",
                        "textcolor", "width", "rounded", "aspect", "label"})
 EDGE_KEYS = frozenset({"from", "to", "arrow", "bend", "color", "width",
-                       "dashed", "label", "pos"})
+                       "dashed", "dash", "double", "starttip", "endtip", "label", "pos"})
 
 _ID = re.compile(r"[a-z][a-z0-9]{0,15}")
 _HEX = re.compile(r"#[0-9A-F]{6}")
@@ -301,6 +316,23 @@ def _check_edge(p, w, e, ids, good):
         p.append(f"{w}.width: one of {WIDTHS}")
     if "dashed" in e and e["dashed"] is not True:
         p.append(f"{w}.dashed: store true or omit the field")
+    if "dash" in e:
+        if e["dash"] not in DASHES:
+            p.append(f"{w}.dash: one of {DASHES}")
+        if "dashed" in e:
+            p.append(f"{w}.dash: not together with 'dashed'")
+    if "double" in e:
+        if e["double"] is not True:
+            p.append(f"{w}.double: store true or omit the field")
+        for f in ("dashed", "dash", "starttip", "endtip"):
+            if f in e:
+                p.append(f"{w}.double: not together with '{f}'")
+    for f, with_it in (("starttip", ("<-", "<->")), ("endtip", ("->", "<->"))):
+        if f in e:
+            if not (isinstance(e[f], str) and e[f] in TIPS):
+                p.append(f"{w}.{f}: one of {tuple(TIPS)} (omit for Stealth)")
+            if e.get("arrow") not in with_it:
+                p.append(f"{w}.{f}: 'arrow' has no tip at this end")
     if "label" in e:
         _label(p, f"{w}.label", e["label"])
     if "pos" in e:

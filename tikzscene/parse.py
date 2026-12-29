@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from .model import (ARROWS, BEGIN, END, NAMED_INV, VERSION, WIDTHS, cm_to_mm,
+from .model import (ARROWS, BEGIN, DASHES, END, NAMED_INV, TIPS, VERSION, WIDTHS, cm_to_mm,
                     color_hex, validate)
 from .serialize import wrap_document
 
@@ -20,7 +20,9 @@ _ID = r"[a-z][a-z0-9]*"
 _NUM = r"-?\d+(?:\.\d+)?"
 _COLOUR_RE = re.compile(r"\\definecolor\{c([0-9A-F]{6})\}\{HTML\}\{([0-9A-F]{6})\}")
 _NODE_RE = re.compile(rf"\\node(?:\[([^\]]*)\])? \(({_ID})\) at \(({_NUM}),({_NUM})\) (?=\{{)")
-_DRAW_RE = re.compile(rf"\\draw(?:\[([^\]]*)\])? \(({_ID})\) (--|to\[bend (left|right)=(\d+)\])")
+_DRAW_RE = re.compile(rf"\\draw(?:\[((?:[^\]{{}}]|\{{[^{{}}]*\}})*)\])? \(({_ID})\) (--|to\[bend (left|right)=(\d+)\])")
+_TIPS_RE = re.compile(r"(?:\{([^{}]*)\})?-(?:\{([^{}]*)\})?")
+_TIP_NAMES = {tikz: name for name, tikz in TIPS.items()}
 _TARGET_RE = re.compile(rf" \(({_ID})\);")
 _EDGE_LABEL = re.compile(r" node\[(?:midway|pos=0\.([0-9]{1,2})), auto\] ")
 *_OPEN, _CLOSE = wrap_document("").splitlines()
@@ -170,6 +172,7 @@ def _edge(ln, defined):
     e = {"from": src, "to": t.group(1)}
     if deg is not None:
         e["bend"] = int(deg) if side == "left" else -int(deg)
+    tips = None
     for o in _split(opts):
         if o in ARROWS:
             e["arrow"] = o
@@ -179,8 +182,26 @@ def _edge(ln, defined):
             e["width"] = o
         elif o == "dashed":
             e["dashed"] = True
+        elif o in DASHES:
+            e["dash"] = o
+        elif o == "double":
+            e["double"] = True
+        elif _TIPS_RE.fullmatch(o) and o != "-":
+            tips = _TIPS_RE.fullmatch(o).groups()
         else:
             raise NotOurDialect(f"unknown edge option {o!r}")
+    if tips:
+        e["arrow"] = "<" * (tips[0] is not None) + "-" + ">" * (tips[1] is not None)
+        plain = "Implies" if e.get("double") else "Stealth"
+        for f, name in zip(("starttip", "endtip"), tips):
+            if name in _TIP_NAMES:
+                e[f] = _TIP_NAMES[name]
+            elif name not in (None, plain):
+                raise NotOurDialect(f"unknown arrow tip {name!r}")
+        if not e.get("double") and not {"starttip", "endtip"} & set(e):
+            raise NotOurDialect("arrow tips by name where '->' would do")
+    if e.get("double") and "arrow" in e and not tips:
+        raise NotOurDialect("a double line needs the tip {Implies}")
     if label is not None:
         e["label"] = label
         if at[1]:

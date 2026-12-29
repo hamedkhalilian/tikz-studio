@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from tikzscene import importer, to_tikz, validate
+from tikzscene.model import TIPS
 from tikzscene.importer import (LABEL, Draft, build_messages, draft_scene, generation_schema, import_tikz,
                                 probe_document, repair, strip_comments)
 from tikzscene.llm import LLMError, OllamaClient, check_base
@@ -197,14 +198,14 @@ class Arrowheads(unittest.TestCase):
         return import_tikz(src, Fake({"a": "A", "b": "B"}), compare=lambda a, b: blind, **kw)
 
     def test_other_tips_are_never_called_matched(self):
-        for options, arrow in (("", "->"), (">=stealth", "->"), ("", "-latex"), (">=Stealth", "<-latex")):
+        for options, arrow in ((">=stealth", "->"), ("", "-latex"), (">=Stealth", "<-latex")):
             with self.subTest(options=options, arrow=arrow):
                 res = self.result(options, arrow)
                 self.assertEqual(res.status, "approximate")
                 self.assertIn("style of the arrowheads", res.message)
 
     def test_our_tips_are_matched(self):
-        for options, arrow in ((">=Stealth", "->"), ("", "-Stealth"), (">=Stealth", "<->"), ("", "-")):
+        for options, arrow in (("", "->"), (">=Stealth", "->"), ("", "-Stealth"), (">=Stealth", "<->"), ("", "-")):
             with self.subTest(options=options, arrow=arrow):
                 self.assertEqual(self.result(options, arrow).status, "matched")
 
@@ -243,6 +244,30 @@ class LooseTexts(unittest.TestCase):
                 self.assertEqual((res.status, res.remark), ("matched", ""))
                 self.assertEqual((res.scene["edges"][0]["label"], res.scene["edges"][0]["pos"]), ("yes", want))
 
+    def test_tips_and_line_styles(self):
+        def edge(options):
+            res = import_tikz("\\usetikzlibrary{arrows.meta}\\begin{tikzpicture}\\node[draw] (a) at (0,0) {A};\\node[draw] (b) at (3,1) {B};"
+                              f"\\draw[{options}] (a) -- (b);\\end{{tikzpicture}}", None)
+            return res.status, {k: v for k, v in res.scene["edges"][0].items() if k not in ("from", "to")}
+        for name, tikz in TIPS.items():
+            with self.subTest(tip=name):
+                self.assertEqual(edge(f"{{{tikz}}}-{{Stealth}}"), ("matched", {"arrow": "<->", "starttip": name}))
+                self.assertEqual(edge(f"-{{{tikz}}}"), ("matched", {"arrow": "->", "endtip": name}))
+        for options, want in (("->", {"arrow": "->", "endtip": "to"}), ("|->", {"arrow": "<->", "starttip": "bar", "endtip": "to"}),
+                              ("->>", {"arrow": "->", "endtip": "twoheads"}), (">=Latex, <->", {"arrow": "<->", "starttip": "latex", "endtip": "latex"}),
+                              ("dotted", {"dash": "dotted"}), ("densely dashed", {"dash": "densely dashed"}), ("dash dot", {"dash": "dashdotted"}),
+                              ("densely dotted, thick", {"dash": "densely dotted", "width": "thick"}), ("double, -{Implies}", {"arrow": "->", "double": True})):
+            with self.subTest(options=options):
+                self.assertEqual(edge(options), ("matched", want))
+
+    def test_tips_that_are_not_ours_are_never_matched(self):
+        for options in ("-stealth", "-latex", "-{Stealth[length=3mm]}", "->>, >=Stealth", "-{To[] To[] To[]}", "-{Square}", "-{Implies}", "double, <->",
+                        "loosely dashed", "double distance=2pt", "-{Latex[open]}"):
+            with self.subTest(options=options):
+                res = import_tikz("\\usetikzlibrary{arrows.meta}\\begin{tikzpicture}\\node[draw] (a) at (0,0) {A};\\node[draw] (b) at (3,1) {B};"
+                                  f"\\draw[{options}] (a) -- (b);\\end{{tikzpicture}}", None)
+                self.assertNotEqual(res.status, "matched")
+
     def test_a_diamond(self):
         for options, want in (("", None), (", aspect=2", 20), (", aspect=1.5, minimum width=3cm", 15)):
             with self.subTest(options=options):
@@ -279,15 +304,15 @@ class NothingLostIsMatched(unittest.TestCase):
         "pale dashed box": (r"\draw[gray!40,dashed] (1,-.6) rectangle (3,-.2);" + AB + EDGE, True),
         "pale line": (AB + EDGE + r"\draw[gray!50] (1,1) -- (2.4,1.4);", True),
         "pale arrow": (AB + EDGE + r"\draw[gray!40,->] (1,1.5) -- (2,1.9);", True),
-        "dotted edge": (AB + r"\draw[->,dotted] (a) -- (b);", True),
-        "dash dot": (AB + r"\draw[->,dash dot] (a) -- (b);", False),
+        "loosely dotted edge": (AB + r"\draw[->,loosely dotted] (a) -- (b);", True),
+        "loose dash dot": (AB + r"\draw[->,loosely dashdotted] (a) -- (b);", False),
         "edge opacity": (AB + r"\draw[->,opacity=.4] (a) -- (b);", True),
         "scope opacity": (AB + r"\begin{scope}[opacity=.3]\draw[->] (a) -- (b);\end{scope}", True),
         "node opacity": (AB.replace("draw", "draw,opacity=.4", 1) + EDGE, True),
         "text opacity": (AB.replace("draw", "draw,text opacity=.4", 1) + EDGE, True),
         "corner radius": (AB.replace("draw", "draw,minimum size=1cm,rounded corners=8pt", 1) + EDGE, False),
         "sloped letter": (AB + r"\draw[->] (a) -- node[above,sloped] {x} (b);", False),
-        "double line": (AB + r"\draw[double] (a) -- (b);", True),
+        "double line, wide": (AB + r"\draw[double,double distance=2pt] (a) -- (b);", True),
         "shading": (AB.replace("draw", "draw,top color=white,bottom color=blue!20", 1) + EDGE, True),
         "line width": (AB + r"\draw[->,line width=1pt] (a) -- (b);", False),
         "off centre": (AB + r"\draw[->] (a.north) -- (b.north);", True),
@@ -550,7 +575,8 @@ class Schema(unittest.TestCase):
                     n["shape"] = "rectangle"
                     n.pop("aspect", None)
             for e in s["edges"]:
-                e.pop("pos", None)
+                for f in ("pos", "dash", "double", "starttip", "endtip"):
+                    e.pop(f, None)
             jsonschema.validate(s, generation_schema())
 
 
@@ -574,15 +600,15 @@ class Probe(unittest.TestCase):
             {"id": "c1", "shape": "circle", "x": 10, "y": -20, "label": LABEL},
             {"id": "c2", "shape": "circle", "x": 20, "y": -20, "label": LABEL}])
         self.assertEqual(d.scene["edges"], [
-            {"from": "a1", "to": "b", "arrow": "->", "bend": -25, "color": "#FF0000", "dashed": True},
+            {"from": "a1", "to": "b", "arrow": "->", "endtip": "to", "bend": -25, "color": "#FF0000", "dashed": True},
             {"from": "b", "to": "c1"}, {"from": "c1", "to": "c2"}])
 
     def test_label_on_the_right_turns_the_edge_around(self):
         d = self.draft(r"\node (a) at (0,0) {a}; \node (b) at (3,0) {b};"
                           r"\draw[->] (a) -- node[above] {u} (b); \draw[->] (a) to[bend right] node[below] {v} (b);")
         self.assertEqual(d.scene["edges"], [
-            {"from": "a", "to": "b", "arrow": "->", "label": LABEL},
-            {"from": "b", "to": "a", "arrow": "<-", "bend": 30, "label": LABEL}])
+            {"from": "a", "to": "b", "arrow": "->", "endtip": "to", "label": LABEL},
+            {"from": "b", "to": "a", "arrow": "<-", "starttip": "to", "bend": 30, "label": LABEL}])
 
     def test_text_width_falls_back_to_plain_settings_if_too_long(self):
         d = self.draft(r"\node[draw, text width=3cm, align=center] (a) {x};")
@@ -602,7 +628,7 @@ class Probe(unittest.TestCase):
 
     def test_what_a_scene_cannot_say_is_noted(self):
         d = self.draft(r"\node[star, draw] (a) {a}; \node (b) at (3,0) {b};"
-                              r"\draw[dotted] (a) -- (b); \draw (0,2) -- (1,2);")
+                              r"\draw[loosely dotted] (a) -- (b); \draw (0,2) -- (1,2);")
         self.assertEqual(len(d.notes), 3)
 
     def test_nothing_to_measure(self):

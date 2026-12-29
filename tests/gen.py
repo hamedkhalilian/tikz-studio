@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import random
 
-from tikzscene.model import (ARROWS, ASPECT, BEND_MAX, CURVE_LIMIT_PT, LABEL_MAX, LINE_MAX, PAD_MAX, POS, SHAPES,
-                             SIZE_MAX, WIDTHS, XY_MAX, curve_gap_pt)
+from tikzscene.model import (ARROWS, ASPECT, BEND_MAX, CURVE_LIMIT_PT, DASHES, LABEL_MAX, LINE_MAX, PAD_MAX, POS, SHAPES,
+                             SIZE_MAX, TIPS, WIDTHS, XY_MAX, curve_gap_pt)
 
 _TOKENS = ["a", "Q", "7", " ", "-", "(1)", "W", r"\%", r"\#", r"\&", r"$x^2$",
            r"$\Delta r_t$", r"\textbf{b}", r"{\itshape c}"]
@@ -85,8 +85,14 @@ def edge(rng, a, b):
         e["color"] = colour(rng, black_ok=False)
     if rng.random() < 0.3:
         e["width"] = rng.choice(WIDTHS)
-    if rng.random() < 0.3:
-        e["dashed"] = True
+    style = rng.choice(["solid", "solid", "dashed", "dash", "double"])
+    if style == "double" or style == "dashed":
+        e[style] = True
+    elif style == "dash":
+        e["dash"] = rng.choice(DASHES)
+    for f, sign in (("starttip", "<"), ("endtip", ">")):
+        if sign in e.get("arrow", "") and style != "double" and rng.random() < 0.5:
+            e[f] = rng.choice([*TIPS])
     if rng.random() < 0.4:
         e["label"] = label(rng)
         if rng.random() < 0.5:

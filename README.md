@@ -41,6 +41,7 @@ Without a server, `tikzscene/studio.html` also opens by double click: drawing an
 | draw several in a row | double-click the tool (or `Shift` with its key); `Esc` leaves it |
 | write a label | just type after drawing, or double-click a shape; Enter keeps the text. TeX such as `$\Delta r$` works. |
 | draw an arrow | press `G`, then drag from one shape to another |
+| choose the arrowheads and the line | click the arrow: 12 kinds of tip for each end (hooks, bar, two heads, dots ...), dashed, dotted, double |
 | bend an arrow | pull the dot in its middle |
 | move the text of an arrow | drag it along the arrow, or over to the other side |
 | find what lies on each other | click the notice "2 overlaps" at the bottom left; **Free spot for label** moves a text away |
@@ -112,7 +113,7 @@ An import is never believed because a program says so: the result is compiled an
 * `from_tikz(to_tikz(m)) == m` for every valid scene `m`.
 * A valid scene compiles if its labels are ordinary text that pdfLaTeX has characters for. Farsi, Greek letters and signs like ≤ typed directly do not compile (the editor says so); mathematics in `$...$` does.
 * **"matched" is strong evidence, not a proof.** Differences of a few pixels can escape. The docstring of `oracle.py` lists the known cases with numbers.
-* A scene knows rectangles, circles, ellipses, diamonds, text, and straight or bent edges between nodes. Plots, free paths, grids, brackets, other shapes and dotted lines cannot be expressed. Such pictures end as approximate or render-only.
+* A scene knows rectangles, circles, ellipses, diamonds, text, and straight or bent edges between nodes. Plots, free paths, grids, brackets, other shapes, line widths and tip sizes of your own cannot be expressed. Such pictures end as approximate or render-only.
 * TeX runs without shell access, confined to its own folder, with limits on time, memory and output. The confinement needs Linux or WSL with a Linux TeX. **With a Windows MiKTeX (`pdflatex.exe`) most of it does not apply**; use that only for your own files. That setup has not been tested.
 
 ## Tried on real figures (December 2026)

@@ -6,7 +6,7 @@ parse.py invert it exactly.
 """
 from __future__ import annotations
 
-from .model import BEGIN, END, HEADER, NAMED, color_name, mm_to_cm, percent, validate
+from .model import BEGIN, END, HEADER, NAMED, TIPS, color_name, mm_to_cm, percent, validate
 
 PREAMBLE = (
     "\\documentclass[tikz,border=4pt]{standalone}\n"
@@ -76,16 +76,30 @@ def _node(n):
             f" {{{n.get('label', '')}}};")
 
 
+def _tips(e):
+    """`->` while every tip is the default; else both ends by name: {Bar}-{Stealth}."""
+    if not (e.get("double") or "starttip" in e or "endtip" in e):
+        return e["arrow"]
+    plain = "Implies" if e.get("double") else "Stealth"
+    start, end = (f"{{{TIPS.get(e.get(f), plain)}}}" if sign in e["arrow"] else ""
+                  for f, sign in (("starttip", "<"), ("endtip", ">")))
+    return f"{start}-{end}"
+
+
 def _edge(e):
     opts = []
     if "arrow" in e:
-        opts.append(e["arrow"])
+        opts.append(_tips(e))
     if "color" in e:
         opts.append(f"draw={color_name(e['color'])}")
     if "width" in e:
         opts.append(e["width"])
     if e.get("dashed"):
         opts.append("dashed")
+    if "dash" in e:
+        opts.append(e["dash"])
+    if e.get("double"):
+        opts.append("double")
     o = f"[{', '.join(opts)}]" if opts else ""
     b = e.get("bend")
     if b is None:

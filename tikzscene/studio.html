@@ -130,6 +130,7 @@ input[type=range]{accent-color:var(--amber);width:100%;min-width:0}
 input:disabled,select:disabled{opacity:.4}
 .seg{display:flex;border:1px solid var(--line-major);border-radius:6px;overflow:hidden;width:100%}
 .seg button{flex:1;border:0;background:var(--field);height:28px;cursor:pointer;display:grid;place-items:center;padding:0 6px}
+.seg.tips{flex-wrap:wrap} .seg.tips button{flex:1 0 25px;padding:0} .seg.tips svg{display:block}
 .seg button+button{border-left:1px solid var(--line)}
 .seg button:hover{background:var(--hover)}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--on-ink)} .seg button:focus-visible{outline-offset:-3px}
@@ -302,12 +303,14 @@ const END = "\\end{tikzpicture}";
 const SHAPES = ["rectangle", "circle", "ellipse", "diamond"];
 const WIDTHS = ["ultra thin", "very thin", "semithick", "thick", "very thick", "ultra thick"];
 const ARROWS = ["->", "<-", "<->"];
+const TIPS = new Map([["to", "To"], ["latex", "Latex"], ["twoheads", "To[] To[]"], ["hookleft", "Hooks[left]"], ["hookright", "Hooks[right]"], ["bar", "Bar"], ["tail", "To[reversed]"], ["triangle", "Triangle[open]"], ["dot", "Circle"], ["ring", "Circle[open]"], ["half", "To[left]"]]);
+const DASHES = ["densely dashed", "dotted", "densely dotted", "dashdotted"];
 const XY_MAX = 500, SIZE_MAX = 300, BEND_MAX = 90, LABEL_MAX = 400, LINE_MAX = 120, PAD_MAX = 40, ASPECT = [5, 50], POS = [5, 95];
 const NAMED = new Map([["#000000", "black"], ["#FFFFFF", "white"]]);
 const NAMED_INV = new Map([["black", "#000000"], ["white", "#FFFFFF"]]);
 const NODE_KEYS = new Set(["id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill",
   "textcolor", "width", "rounded", "aspect", "label"]);
-const EDGE_KEYS = new Set(["from", "to", "arrow", "bend", "color", "width", "dashed", "label", "pos"]);
+const EDGE_KEYS = new Set(["from", "to", "arrow", "bend", "color", "width", "dashed", "dash", "double", "starttip", "endtip", "label", "pos"]);
 const CURVE_LIMIT_PT = 1000, PT_PER_MM = 72.27 / 25.4;
 const CHAR_PT = 10.5, SEP_PT = 3.3333, LINE_PT = 12.0, EDGE_PT = 2.0;
 
@@ -490,6 +493,18 @@ function checkEdge(p, w, e, ids, good) {
   if (has(e, "color")) checkColour(p, w + ".color", e.color, "#000000");
   if (has(e, "width") && !WIDTHS.includes(e.width)) p.push(w + ".width: one of " + WIDTHS.join(", "));
   if (has(e, "dashed") && e.dashed !== true) p.push(w + ".dashed: store true or omit the field");
+  if (has(e, "dash")) {
+    if (!DASHES.includes(e.dash)) p.push(w + ".dash: one of " + DASHES.join(", "));
+    if (has(e, "dashed")) p.push(w + ".dash: not together with 'dashed'");
+  }
+  if (has(e, "double")) {
+    if (e.double !== true) p.push(w + ".double: store true or omit the field");
+    for (const f of ["dashed", "dash", "starttip", "endtip"]) if (has(e, f)) p.push(w + ".double: not together with '" + f + "'");
+  }
+  for (const [f, sign] of [["starttip", "<"], ["endtip", ">"]]) if (has(e, f)) {
+    if (!TIPS.has(e[f])) p.push(w + "." + f + ": one of " + [...TIPS.keys()].join(", ") + " (omit for Stealth)");
+    if (!ARROWS.includes(e.arrow) || !e.arrow.includes(sign)) p.push(w + "." + f + ": 'arrow' has no tip at this end");
+  }
   if (has(e, "label")) checkLabel(p, w + ".label", e.label);
   if (has(e, "pos")) {
     checkInt(p, w + ".pos", e.pos, ...POS);
@@ -558,12 +573,19 @@ function nodeTikz(n) {
   return "\\node" + bracket(o) + " (" + n.id + ") at (" + mmToCm(n.x) + "," + mmToCm(n.y) + ") {"
     + (n.label || "") + "};";
 }
+function tipsTikz(e) {
+  if (!e.double && !has(e, "starttip") && !has(e, "endtip")) return e.arrow;
+  const name = (f, sign) => !e.arrow.includes(sign) ? "" : "{" + (TIPS.get(e[f]) || (e.double ? "Implies" : "Stealth")) + "}";
+  return name("starttip", "<") + "-" + name("endtip", ">");
+}
 function edgeTikz(e) {
   const o = [];
-  if (has(e, "arrow")) o.push(e.arrow);
+  if (has(e, "arrow")) o.push(tipsTikz(e));
   if (has(e, "color")) o.push("draw=" + colorName(e.color));
   if (has(e, "width")) o.push(e.width);
   if (e.dashed) o.push("dashed");
+  if (has(e, "dash")) o.push(e.dash);
+  if (e.double) o.push("double");
   const conn = !has(e, "bend") ? "--" : e.bend > 0 ? "to[bend left=" + e.bend + "]" : "to[bend right=" + -e.bend + "]";
   const label = has(e, "label") ? " node[" + (has(e, "pos") ? "pos=" + percent(e.pos) : "midway") + ", auto] {" + e.label + "}" : "";
   return "\\draw" + bracket(o) + " (" + e.from + ") " + conn + label + " (" + e.to + ");";
@@ -576,7 +598,9 @@ function wrapDocument(tikz) {
 /* ---- D: TikZ -> Scene, our own dialect only ---- */
 const COLOUR_RE = /^\\definecolor\{c([0-9A-F]{6})\}\{HTML\}\{([0-9A-F]{6})\}$/;
 const NODE_RE = /^\\node(?:\[([^\]]*)\])? \(([a-z][a-z0-9]*)\) at \((-?\p{Nd}+(?:\.\p{Nd}+)?),(-?\p{Nd}+(?:\.\p{Nd}+)?)\) (?=\{)/u;
-const DRAW_RE = /^\\draw(?:\[([^\]]*)\])? \(([a-z][a-z0-9]*)\) (?:--|to\[bend (left|right)=(\p{Nd}+)\])/u;
+const DRAW_RE = /^\\draw(?:\[((?:[^\]{}]|\{[^{}]*\})*)\])? \(([a-z][a-z0-9]*)\) (?:--|to\[bend (left|right)=(\p{Nd}+)\])/u;
+const TIPS_RE = /^(?:\{([^{}]*)\})?-(?:\{([^{}]*)\})?$/;
+const TIP_NAMES = new Map([...TIPS].map(([name, tikz]) => [tikz, name]));
 const TARGET_RE = /^ \(([a-z][a-z0-9]*)\);$/;
 const EDGE_LABEL = /^ node\[(?:midway|pos=0\.([0-9]{1,2})), auto\] /;
 
@@ -687,13 +711,26 @@ function parseEdge(s, defined) {
     const deg = Number(asciiDigits(m[4]));
     e.bend = m[3] === "left" || deg === 0 ? deg : -deg;
   }
+  let tips = null;
   for (const o of splitOptions(m[1])) {
     if (ARROWS.includes(o)) e.arrow = o;
     else if (o.startsWith("draw=")) e.color = parseColour(o.slice(5), defined);
     else if (WIDTHS.includes(o)) e.width = o;
     else if (o === "dashed") e.dashed = true;
+    else if (DASHES.includes(o)) e.dash = o;
+    else if (o === "double") e.double = true;
+    else if (TIPS_RE.test(o) && o !== "-") tips = TIPS_RE.exec(o).slice(1);
     else throw new NotOurDialect("unknown edge option " + quote(o));
   }
+  if (tips) {
+    e.arrow = (tips[0] !== undefined ? "<" : "") + "-" + (tips[1] !== undefined ? ">" : "");
+    ["starttip", "endtip"].forEach((f, i) => {
+      if (TIP_NAMES.has(tips[i])) e[f] = TIP_NAMES.get(tips[i]);
+      else if (tips[i] !== undefined && tips[i] !== (e.double ? "Implies" : "Stealth")) throw new NotOurDialect("unknown arrow tip " + quote(tips[i]));
+    });
+    if (!e.double && !has(e, "starttip") && !has(e, "endtip")) throw new NotOurDialect("arrow tips by name where '->' would do");
+  }
+  if (e.double && has(e, "arrow") && !tips) throw new NotOurDialect("a double line needs the tip {Implies}");
   if (label !== undefined) e.label = label;
   if (at && at[1]) e.pos = Number(at[1].padEnd(2, "0"));
   return e;
@@ -1211,12 +1248,61 @@ function stealth(lw) {
   const miter = 0.5 * inner * Math.sqrt(1 + 4 * (inset / width) ** 2);
   return { length: length * PT, width: width * PT, inset: inset * PT, shorten: (length - inset - miter + 0.25 * inner) * PT };
 }
+/* The other tips of arrows.meta, in pt, for a tip that points along +x with its front at 0;
+   `cut` is how far the line stops before that point. Formulas read from pgflibraryarrows.meta. */
+const DOUBLE_GAP = 0.6;
+function tipShape(kind, w) {
+  const L = 1.6 + 2.2 * w, a = L - w, b = 2.096774 * L - w, n = v => f3(v * PT * PX);
+  const M = (x, y) => "M" + n(x) + " " + n(-y), l = (x, y) => " L" + n(x) + " " + n(-y);
+  const C = (...p) => " C" + p.map(([x, y]) => n(x) + " " + n(-y)).join(" ");
+  const round = { fill: "none", width: w, cap: "round", join: "round" };
+  const barb = (x, s) => M(x - a, s * b / 2) + C([x - 0.81731 * a, s * 0.2 * b], [x - 0.41019 * a, s * 0.0583333 * b], [x, 0]);
+  const to = x => barb(x, 1) + C([x - 0.41019 * a, -0.0583333 * b], [x - 0.81731 * a, -0.2 * b], [x - a, -b / 2]);
+  if (kind === "to") return { cut: w, d: to(-w / 2), ...round };
+  if (kind === "twoheads") return { cut: w, d: to(-w / 2) + to(-w / 2 - L), ...round };
+  if (kind === "half") return { cut: w, d: barb(-w / 2, 1), ...round };
+  if (kind === "tail") {
+    const x = -a - w / 2;
+    return { cut: a, d: M(-w / 2, b / 2) + C([x + 0.81731 * a, 0.2 * b], [x + 0.41019 * a, 0.0583333 * b], [x, 0])
+      + C([x + 0.41019 * a, -0.0583333 * b], [x + 0.81731 * a, -0.2 * b], [-w / 2, -b / 2]), ...round };
+  }
+  if (kind === "implies") {
+    const k = (w + DOUBLE_GAP) / 2, x = -2.06 * k - w / 2, half = s => [[x - 1.34 * k, s * 2.65 * k], [x - 0.69 * k, s * 1.25 * k], [x + 1.06 * k, s * 0.05 * k], [x + 2.06 * k, 0]];
+    const up = half(1), down = half(-1);
+    return { cut: 2.06 * k + w / 2, d: M(...up[0]) + C(...up.slice(1)) + C(down[2], down[1], down[0]), ...round };
+  }
+  if (kind === "bar") { const h = (3 + 4 * w) / 2; return { cut: 0.75 * w, d: M(-w / 2, h) + l(-w / 2, -h), fill: "none", width: w }; }
+  if (kind === "hookleft" || kind === "hookright") {
+    const H = 0.75 + 1.25 * w, h = 4 * H - 2 * w, s = kind === "hookleft" ? 1 : -1;
+    return { cut: H, d: M(-H, 0) + " A" + n(H - w / 2) + " " + n(h / 4) + " 0 0 " + (s > 0 ? 0 : 1) + " " + n(-H) + " " + n(-s * h / 2), fill: "none", width: w };
+  }
+  if (kind === "dot" || kind === "ring") {
+    const D = 2.39365 + 3.191538 * w, t = Math.min(w, D / 2), r = (D - t) / 2, arc = x => " A" + n(r) + " " + n(r) + " 0 0 0 " + n(x) + " 0";
+    return { cut: D - t / 2, d: M(-t / 2, 0) + arc(-D + t / 2) + arc(-t / 2) + "Z", fill: kind === "dot" ? "" : "none", width: t };
+  }
+  if (kind === "triangle") {
+    const s = 2.7 + 3.6 * w, D = s * Math.cos(Math.PI / 6), t = Math.min(w, D / 4), front = t, up = t / 2 / Math.tan(Math.PI / 6);
+    return { cut: D - t / 4, d: M(-front, 0) + l(-D + t / 2, s / 2 - up) + l(-D + t / 2, -s / 2 + up) + "Z", fill: "none", width: t, join: "miter" };
+  }
+  const D = 3 + 4.5 * w, W = 0.75 * D, t = Math.min(w, 0.2 * D), h = Math.hypot(0.3 * D, 0.2333333 * W);          // latex
+  const p = D - t / 2 * Math.sqrt(1 + 9 * (D / W) ** 2) - t / 2, q = W / 2 - t / 2 * (1 + 0.2333333 * W / h) / (0.3 * D / h), x = -D + t / 2;
+  return { cut: D - t / 2, d: M(x + p, 0) + C([x + 0.877192 * p, 0.077922 * q], [x + 0.337381 * p, 0.51948 * q], [x, q]) + l(x, -q)
+    + C([x + 0.337381 * p, -0.51948 * q], [x + 0.877192 * p, -0.077922 * q], [x + p, 0]) + "Z", fill: "", width: t, join: "miter" };
+}
+const tipOf = (e, end) => e.double ? "implies" : e[end === "p3" ? "endtip" : "starttip"] || "";
 /* Everything the canvas draws for one edge. */
 function edgeGeometry(e, a, b) {
   const c = edgeCurve(a, b, e.bend), lw = lineWidthPt(e), tip = stealth(lw);
-  const line = { ...c }, tips = [];
+  const line = { ...c }, tips = [], marks = [];
   const cut = (end, support) => {
     const p = c[end], dx = p.x - support.x, dy = p.y - support.y, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
+    const kind = tipOf(e, end);
+    if (kind) {
+      const m = tipShape(kind, lw);
+      line[end] = { x: p.x - ux * m.cut * PT, y: p.y - uy * m.cut * PT };
+      marks.push({ ...m, at: p, angle: Math.atan2(-uy, ux) * 180 / Math.PI });
+      return;
+    }
     line[end] = { x: p.x - ux * tip.shorten, y: p.y - uy * tip.shorten };
     const at = (l, w) => ({ x: p.x - ux * l - uy * w, y: p.y - uy * l + ux * w });
     tips.push([p, at(tip.length, tip.width / 2), at(tip.length - tip.inset, 0), at(tip.length, -tip.width / 2)]);
@@ -1233,7 +1319,7 @@ function edgeGeometry(e, a, b) {
     else { sy = 0; sx = ty > 0 ? -1 : 1; }
     label = { x: m.x + sx * hw, y: m.y + sy * hh, hw, hh, box: L };
   }
-  return { curve: c, line, tips, label, mid: curvePoint(c, 0.5) };
+  return { curve: c, line, tips, marks, label, mid: curvePoint(c, 0.5) };
 }
 
 /* ===================== state ===================== */
@@ -1272,10 +1358,16 @@ function pushUndo(before, text) {
 }
 /* Change the scene. Refuses (and says why) rather than ever holding an invalid
    scene. Commits with the same tag in quick succession are one undo step. */
+/* Fields that say more about something that is no longer there. */
+function tidyEdge(e) {
+  if (!has(e, "label")) delete e.pos;
+  if (e.double || !/</.test(e.arrow)) delete e.starttip;
+  if (e.double || !/>/.test(e.arrow)) delete e.endtip;
+}
 function commit(change, tag) {
   const before = JSON.stringify(scene), next = JSON.parse(before);
   change(next);
-  for (const e of next.edges) if (!has(e, "label")) delete e.pos;       // it says where the label sits
+  next.edges.forEach(tidyEdge);
   const problem = problemOf(next);
   if (problem) return problem;
   if (JSON.stringify(next) === before) return null;
@@ -1410,8 +1502,12 @@ function renderCanvas() {
     el("path", { d: full, class: "focus", "stroke-width": px(9) }, g);
     if (selEdges.has(k)) el("path", { d: full, class: "halo", "stroke-width": px(6) }, g);
     el("path", { d: full, fill: "none", stroke: "transparent", "stroke-width": px(14) }, g);
-    el("path", { d: pathOf(q.line), class: "line", fill: "none", stroke: color, "stroke-width": stroke(e),
-      "stroke-dasharray": e.dashed ? f3(3 * PT * PX) : null }, g);
+    const w = lineWidthPt(e), dash = e.dashed ? [3, 3] : { "densely dashed": [3, 2], dotted: [w, 2], "densely dotted": [w, 1], dashdotted: [3, 2, w, 2] }[e.dash];
+    el("path", { d: pathOf(q.line), class: "line", fill: "none", stroke: color, "stroke-width": e.double ? f3((2 * w + DOUBLE_GAP) * PT * PX) : stroke(e),
+      "data-w": e.double ? 2 * w + DOUBLE_GAP : null, "stroke-dasharray": dash ? dash.map(v => f3(v * PT * PX)).join(" ") : null }, g);
+    if (e.double) el("path", { d: pathOf(q.line), class: "line", fill: "none", stroke: "#FFFFFF", "stroke-width": f3(DOUBLE_GAP * PT * PX), "data-w": DOUBLE_GAP }, g);
+    for (const m of q.marks) el("path", { class: "tip", d: m.d, transform: "translate(" + X(m.at.x) + " " + Y(m.at.y) + ") rotate(" + f3(m.angle) + ")",
+      fill: m.fill || color, stroke: color, "stroke-width": f3(m.width * PT * PX), "stroke-linecap": m.cap, "stroke-linejoin": m.join, "stroke-miterlimit": m.join === "miter" ? 10 : null }, g);
     for (const tip of q.tips) el("polygon", { class: "tip", points: tip.map(p => X(p.x) + "," + Y(p.y)).join(" "), fill: color }, g);
     if (q.label) {
       el("rect", { x: X(q.label.x - q.label.hw), y: Y(q.label.y + q.label.hh), width: X(2 * q.label.hw), height: X(2 * q.label.hh), fill: "transparent" }, g);
@@ -2093,7 +2189,12 @@ function reorder(front) {
   });
 }
 /* `auto` puts a label on the left: the other side is the other direction. */
-function otherSide(e) { reverseEdge(e); if (e.arrow === "->") e.arrow = "<-"; else if (e.arrow === "<-") e.arrow = "->"; }
+function otherSide(e) {
+  reverseEdge(e);
+  if (e.arrow === "->") e.arrow = "<-"; else if (e.arrow === "<-") e.arrow = "->";
+  const { starttip, endtip } = e;
+  setOrDrop(e, "starttip", endtip); setOrDrop(e, "endtip", starttip);
+}
 function reverseEdge(e) { [e.from, e.to] = [e.to, e.from]; if (e.bend) e.bend = -e.bend; if (e.pos) e.pos = 100 - e.pos; }
 
 /* ===================== inspector ===================== */
@@ -2187,6 +2288,23 @@ function segField(caption, options, o) {
   const buttons = options.map(([v, name, d]) => h("button", { type: "button", title: name, "aria-label": name, onclick: () => { const p = o.set(v); if (p) toast(p); } }, icon(d)));
   const root = field(caption, [h("div", { class: "seg", role: "group", "aria-label": caption }, ...buttons)], o);
   fields.push(() => buttons.forEach((b, k) => b.setAttribute("aria-pressed", options[k][0] === o.get())));
+  return root;
+}
+const LINE_STYLES = [["", "solid"], ["dashed", "dashed"], ["densely dashed", "densely dashed"], ["dotted", "dotted"], ["densely dotted", "densely dotted"], ["dashdotted", "dash-dotted"], ["double", "double"]];
+const TIP_NAMES_SHOWN = [["none", "No tip"], ["", "Stealth, the default"], ["to", "Curved"], ["latex", "LaTeX"], ["twoheads", "Two heads"], ["hookleft", "Hook to the left"], ["hookright", "Hook to the right"],
+  ["bar", "Bar"], ["tail", "Tail"], ["triangle", "Open triangle"], ["dot", "Dot"], ["ring", "Open dot"], ["half", "Half tip"]];
+/* Every button shows the tip as the canvas draws it. */
+function tipField(caption, mirrored, o) {
+  const buttons = TIP_NAMES_SHOWN.map(([v, name]) => {
+    const s = el("svg", { viewBox: "-13 -7 16 14", width: 24, height: 21, "aria-hidden": "true" }), g = el("g", { transform: mirrored ? "translate(-10 0) rotate(180)" : null }, s);
+    const m = v && v !== "none" ? tipShape(v, 0.8) : null, t = stealth(0.8), at = (l, w) => f3(-l * PX) + "," + f3(w * PX);
+    el("path", { d: "M-10 0H" + f3(m ? -m.cut * PT * PX : v ? 0 : -t.shorten * PX), fill: "none", stroke: "currentColor", "stroke-width": f3(0.8 * PT * PX) }, g);
+    if (m) el("path", { d: m.d, fill: m.fill === "none" ? "none" : "currentColor", stroke: "currentColor", "stroke-width": f3(m.width * PT * PX), "stroke-linecap": m.cap, "stroke-linejoin": m.join }, g);
+    else if (!v) el("polygon", { points: ["0,0", at(t.length, t.width / 2), at(t.length - t.inset, 0), at(t.length, -t.width / 2)].join(" "), fill: "currentColor" }, g);
+    return h("button", { type: "button", title: name, "aria-label": name, onclick: () => { const p = o.set(v); if (p) toast(p); } }, s);
+  });
+  const root = field(caption, [h("div", { class: "seg tips", role: "group", "aria-label": caption }, ...buttons)], { ...o, wide: true });
+  fields.push(() => buttons.forEach((b, k) => b.setAttribute("aria-pressed", TIP_NAMES_SHOWN[k][0] === o.get())));
   return root;
 }
 function checkField(caption, text, o) {
@@ -2352,7 +2470,19 @@ function edgeFields(grid, ks, single) {
   fields.push(() => { range.value = b.get("bend") || 0; });
   grid.append(bend);
   grid.append(colourField("Colour", { dflt: "#000000", get: () => b.get("color"), set: (v, tag) => b.set("color")(v === "#000000" ? undefined : v, tag) }));
-  grid.append(checkField("Dashed", "dashed line", { get: () => !!b.get("dashed"), set: v => b.set("dashed")(v || undefined) }));
+  grid.append(selectField("Style", LINE_STYLES, { get: () => b.get("double") ? "double" : b.get("dashed") ? "dashed" : b.get("dash") || "", set: v => b.change(e => {
+    delete e.dashed; delete e.dash; delete e.double;
+    if (v === "dashed" || v === "double") e[v] = true; else if (v) e.dash = v;
+  }) }));
+  for (const [end, sign, f] of [["Start tip", "<", "starttip"], ["End tip", ">", "endtip"]]) {
+    const has1 = () => (b.get("arrow") || "").includes(sign);
+    grid.append(tipField(end, end === "Start tip", { get: () => !has1() ? "none" : b.get("double") ? "implies" : b.get(f) || "", set: v => b.change(e => {
+      const ends = new Set((e.arrow || "").replace("-", ""));
+      if (v === "none") ends.delete(sign); else ends.add(sign);
+      setOrDrop(e, "arrow", ends.size ? (ends.has("<") ? "<" : "") + "-" + (ends.has(">") ? ">" : "") : "");
+      if (v !== "none" && v !== "") { delete e.double; e[f] = v; } else delete e[f];
+    }) }));
+  }
 }
 
 /* ===================== code panel ===================== */
@@ -2391,7 +2521,7 @@ function paintCode() {
     const on = isLinePicked(map[k]);
     if (on && first < 0) first = k;
     const row = h("span", { class: "ln" + (codeError && codeError.line === k + 1 ? " bad" : on ? " hl" : "") });
-    const re = /(\\[^A-Za-z])|(\\(?:begin|end)\{\w+\})|(\\[A-Za-z]+)|(\[[^\]]*\])|(-?\d+(?:\.\d+)?)/g;
+    const re = /(\\[^A-Za-z])|(\\(?:begin|end)\{\w+\})|(\\[A-Za-z]+)|(\[(?:\{[^{}]*\}|[^\]{}])*\])|(-?\d+(?:\.\d+)?)/g;
     if (/^\s*%/.test(line)) row.append(h("span", { class: "t-com" }, line));
     else {
       let at = 0;
@@ -2556,7 +2686,7 @@ const baseName = () => ((figure && figure.name) || openedName).replace(/\.[^.]*$
 /* Only what belongs to the figure is copied from the canvas (.shape .line .tip .lbl),
    and only the elements and attributes named here: no grid, no marks, no links, no scripts. */
 const PICTURE_TAGS = /^(rect|circle|ellipse|path|polygon|g|text|image)$/;
-const PICTURE_ATTRS = ["x", "y", "width", "height", "rx", "ry", "cx", "cy", "r", "d", "points", "fill", "stroke", "stroke-width", "stroke-dasharray",
+const PICTURE_ATTRS = ["x", "y", "width", "height", "rx", "ry", "cx", "cy", "r", "d", "points", "fill", "stroke", "stroke-width", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
   "font-size", "font-weight", "font-style", "text-anchor", "transform", "textLength", "lengthAdjust", "preserveAspectRatio"];
 function copyForPicture(from, parent) {
   if (!PICTURE_TAGS.test(from.tagName)) return null;
@@ -2582,7 +2712,7 @@ function picture() {                                       // { svg, w, h }, siz
     let half = 0;
     if (from.matches(".shape, .line")) {                   // the canvas thickens hairlines when zoomed out
       const o = group.hasAttribute("data-node") ? nodeById(group.getAttribute("data-node")) : scene.edges[group.getAttribute("data-edge")];
-      const width = lineWidthPt(o) * PT * PX;
+      const width = (Number(from.getAttribute("data-w")) || lineWidthPt(o)) * PT * PX;
       to.setAttribute("stroke-width", f3(width));
       if (to.getAttribute("stroke") !== "none") half = width / 2;
     }

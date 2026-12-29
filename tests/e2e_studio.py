@@ -733,6 +733,26 @@ def check_diamond_label_place_and_overlaps(s):
     s.js("commit(s => { s.edges[0].pos = 30; }), commit(s => { delete s.edges[0].label; })")
     eq(s.scene()["edges"], [{"from": "a", "to": "b", "arrow": "->"}], "no label, no position")
 
+    # tips and line styles
+    s.js("select([], [0])")
+    end, start = (p.get_by_role("group", name=x) for x in ("End tip", "Start tip"))
+    end.get_by_role("button", name="Hook to the left").click()
+    eq(s.scene()["edges"], [{"from": "a", "to": "b", "arrow": "->", "endtip": "hookleft"}], "a hook")
+    start.get_by_role("button", name="Bar").click()
+    ok("\\draw[{Bar}-{Hooks[left]}] (a) -- (b);" in s.code(), "both ends, each its own")
+    p.get_by_role("button", name="Label on other side").click()
+    e = s.scene()["edges"][0]
+    eq((e["from"], e["starttip"], e["endtip"]), ("b", "hookleft", "bar"), "every tip stays at its shape")
+    p.locator("#undo").click()
+    p.get_by_role("button", name="Plain line").click()
+    eq(s.scene()["edges"], [{"from": "a", "to": "b"}], "no arrow, no tips")
+    p.get_by_label("Style").select_option("double")
+    p.get_by_role("button", name="Arrow at the end").click()
+    ok("\\draw[-{Implies}, double] (a) -- (b);" in s.code(), "a double arrow")
+    eq(p.locator("#world .edge .tip").count(), 1, "with its own tip")
+    p.get_by_label("Style").select_option("dotted")
+    eq(s.scene()["edges"], [{"from": "a", "to": "b", "arrow": "->", "dash": "dotted"}], "dotted")
+
     # overlaps: reported, shown one by one, and the label finds a free place
     s.load({**base, "nodes": base["nodes"] + [{"id": "c", "x": 0, "y": 13, **ends, "minw": 20, "minh": 20}]})
     eq(chip.inner_text(), "1 overlap", "a label on a box")

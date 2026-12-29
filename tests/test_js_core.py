@@ -114,9 +114,9 @@ class JsCore(unittest.TestCase):
     def test_malformed_scenes(self):
         """Wrong types everywhere, including keys that mean something to JavaScript."""
         rng, scenes = random.Random(7), [None, [], {}, 3, "x", {"version": 1}, {"version": 1, "nodes": {}, "edges": []}]
-        values = [None, True, False, 0, -1, 1.5, 501, "", "a", "a\n", "A", "#FFFFFF", "#FFFFFF\n", "thick", "->",
+        values = [None, True, False, 0, -1, 1.5, 501, "", "a", "a\n", "A", "#FFFFFF", "#FFFFFF\n", "thick", "->", "<->", "dotted", "bar", "hookleft",
                   [], {}, "x" * 120, "x" * 121, r"\Huge " + "x" * 120, r"\parbox{30mm}{" + "x" * 380 + "}", "x" * 401, "\U0001d6fc" * 400, "\U0001d6fc" * 401, "a\u2028b", "\\", "{", "}{", "٣", "constructor"]
-        keys = ["id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill", "textcolor", "width", "rounded", "aspect", "pos", "label",
+        keys = ["id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill", "textcolor", "width", "rounded", "aspect", "pos", "dash", "double", "starttip", "endtip", "label",
                 "from", "to", "arrow", "bend", "color", "dashed", "__proto__", "constructor", "toString"]
         for _ in range(3000):
             s = gen.near(rng)
@@ -147,6 +147,10 @@ class JsCore(unittest.TestCase):
                                      "to[bend right=030] (b);", "to[bend right=٣٠] (b);", "to[bend left=91] (b);", "to[bend left=-3] (b);",
                                      "to[bend left=" + "9" * 400 + "] (b);", "-- node[midway, auto] {} (b);", "-- node[midway, auto] {l} (b);",
                                      "-- node[midway, auto] {l}(b);", "-- node[pos=0.3, auto] {l} (b);", "-- node[pos=0.30, auto] {l} (b);", "-- node[pos=0.5, auto] {l} (b);", "-- node[pos=0.05, auto] {l} (b);", "-- node[pos=0.04, auto] {l} (b);", "-- node[pos=0.٣, auto] {l} (b);", "-- node[pos=.3, auto] {l} (b);", "-- node[pos=0.305, auto] {l} (b);", "-- node[pos=0.3, auto] {} (b);", "-- node[midway] {l} (b);", "-- (a);", "-- (zz);", "-- (constructor);"]]
+        t += [tikz_edge("-- (b);").replace("\\draw", "\\draw" + o) for o in
+              ["[-]", "[{Bar}-{To}]", "[{Bar}-]", "[-{Hooks[left]}]", "[-{Stealth}]", "[{}-{}]", "[-{Foo}]", "[double, -{Implies}]", "[-{Implies}, double]",
+               "[-{Implies}]", "[double, ->]", "[double]", "[{Implies}-{Implies}, double, dotted]", "[dotted]", "[dashed, dotted]", "[-{To[] To[]}, thick]",
+               "[-{To]", "[->, -{Bar}]", "[-{Bar}, ->]", "[-{constructor}]", "[{Bar}]", "[- {Bar}]"]]
         for c in ODD_SPACES:
             good = to_tikz(fixture())
             t += [good + c, c + good, good.replace("\n", c + "\n"), good.replace("\n", c), good.replace("Start", "St" + c + "art"),

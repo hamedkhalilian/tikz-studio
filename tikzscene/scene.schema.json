@@ -19,6 +19,7 @@
     "nonBlack": {"allOf": [{"$ref": "#/definitions/color"}, {"not": {"const": "#000000"}}]},
     "width": {"enum": ["ultra thin", "very thin", "semithick", "thick", "very thick", "ultra thick"]},
     "label": {"type": "string", "minLength": 1, "maxLength": 400, "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*$"},
+    "tip": {"description": "omitted = Stealth, or Implies on a double line", "enum": ["to", "latex", "twoheads", "hookleft", "hookright", "bar", "tail", "triangle", "dot", "ring", "half"]},
     "flag": {"type": "boolean", "const": true},
     "node": {
       "type": "object",
@@ -58,11 +59,19 @@
         "color": {"$ref": "#/definitions/nonBlack"},
         "width": {"$ref": "#/definitions/width"},
         "dashed": {"$ref": "#/definitions/flag"},
+        "dash": {"enum": ["densely dashed", "dotted", "densely dotted", "dashdotted"]},
+        "double": {"$ref": "#/definitions/flag"},
+        "starttip": {"$ref": "#/definitions/tip"},
+        "endtip": {"$ref": "#/definitions/tip"},
         "label": {"$ref": "#/definitions/label"},
         "pos": {"description": "where the label sits, in percent of the way; omitted = 50, the middle", "type": "integer", "minimum": 5, "maximum": 95, "not": {"const": 50}}
       },
       "allOf": [
-        {"if": {"required": ["pos"]}, "then": {"required": ["label"]}}
+        {"if": {"required": ["pos"]}, "then": {"required": ["label"]}},
+        {"if": {"required": ["dash"]}, "then": {"not": {"required": ["dashed"]}}},
+        {"if": {"required": ["double"]}, "then": {"allOf": [{"not": {"required": ["dashed"]}}, {"not": {"required": ["dash"]}}, {"not": {"required": ["starttip"]}}, {"not": {"required": ["endtip"]}}]}},
+        {"if": {"required": ["starttip"]}, "then": {"required": ["arrow"], "properties": {"arrow": {"enum": ["<-", "<->"]}}}},
+        {"if": {"required": ["endtip"]}, "then": {"required": ["arrow"], "properties": {"arrow": {"enum": ["->", "<->"]}}}}
       ]
     }
   }

@@ -31,7 +31,7 @@ from typing import Any, Callable, Optional
 
 from .llm import LLMError
 from .model import (ASPECT, BEND_MAX, NAMED_INV, NODE_KEYS, EDGE_KEYS, LABEL_MAX, PAD_MAX, POS, PT_PER_MM, SCHEMA_PATH,
-                    SHAPES, SIZE_MAX, VERSION, XY_MAX, SceneError, mm_to_cm, validate)
+                    SHAPES, SIZE_MAX, TIPS, VERSION, XY_MAX, SceneError, mm_to_cm, validate)
 from .parse import NotOurDialect, from_tikz
 from .serialize import to_document
 
@@ -87,9 +87,9 @@ def import_tikz(src: str, client, max_attempts: int = 3, render: Callable = None
     def arrowheads(scene, matched):
         """What is to be said about them: "" (nothing), "style" or "unchecked".
 
-        A scene has one kind of arrowhead, TikZ has dozens, and the oracle is
-        too coarse to tell them apart. So if it says `matched`, the original is
-        drawn again with our arrowheads: only if no pixel changes were they ours
+        A scene has a dozen kinds of arrowhead, TikZ has more, in all sizes, and
+        the oracle is too coarse to tell them apart. So if it says `matched`, the original is
+        drawn again with ours in place of the unknown ones: only if no pixel changes were they ours
         already. If it says `approximate`, the same picture shows whether the
         arrowheads are all that is wrong; then no other scene is better."""
         if not any("arrow" in e for e in scene["edges"]):
@@ -207,9 +207,9 @@ def import_tikz(src: str, client, max_attempts: int = 3, render: Callable = None
 
 
 _TIPS = {"style": "Imported. The only difference is the style of the arrowheads: "
-                  "TikZ Studio always draws its own (Stealth).",
+                  "TikZ Studio has a dozen tips in one size each, and took the nearest it could name.",
          "unchecked": "Imported, and the rest looks the same as the original, but the style of the "
-                      "arrowheads could not be checked: TikZ Studio always draws its own (Stealth)."}
+                      "arrowheads could not be checked."}
 
 
 def _before_body(document, extra):
@@ -217,14 +217,31 @@ def _before_body(document, extra):
     return document[:at.end()] + extra + document[at.end():] if at else None
 
 
+# Which of our tips is it? "" none, "?" another one. TikZ keeps a tip as a list of
+# tokens, so the same tip gives the same tokens; the shorthands > and | are looked up.
+_KNOWN_TIPS = {"stealth": "Stealth", **TIPS, "implies": "Implies"}
+_TIP_HOOK = (r"""
+\def\tzp@what{?}\def\tzp@two{{}{}}
+\def\tzp@peel#1#2#3\tzp@stop{\def\tzp@r{#3}\ifx#1\pgf@arrow@handle@shorthand@empty\ifx\tzp@r\tzp@two\let\tzp@q#2\fi\fi}
+\def\tzp@try#1#2{\pgfsetarrowsend{#2}\ifx\tzp@q\pgf@end@tip@sequence\gdef\tzp@kk{#1}\fi}
+\def\tzp@tips{""" + "".join(rf"\tzp@try{{{name}}}{{{tikz}}}" for name, tikz in _KNOWN_TIPS.items()) + r"""}
+\def\tzp@tip#1{\gdef\tzp@kk{}\ifx#1\pgfutil@empty\else\gdef\tzp@kk{?}\begingroup\let\tzp@q#1\let\tzp@this#1%
+  \tzp@tips\ifx\tzp@kk\tzp@what\expandafter\tzp@peel\tzp@q{}{}\tzp@stop\tzp@tips
+  \ifx\tzp@kk\tzp@what\expandafter\tzp@peel\tzp@q{}{}\tzp@stop\tzp@tips
+  \ifx\tzp@kk\tzp@what\pgfsetarrowsend{>>}\ifx\tzp@this\pgf@end@tip@sequence % two heads, if > is To
+    \pgfsetarrowsend{>}\let\tzp@q\pgf@end@tip@sequence\expandafter\tzp@peel\tzp@q{}{}\tzp@stop\tzp@tips
+    \def\tzp@r{to}\ifx\tzp@kk\tzp@r\gdef\tzp@kk{twoheads}\else\gdef\tzp@kk{?}\fi\fi\fi\fi\fi\endgroup\fi}
+""")
+
+
 def with_our_arrowheads(document):
     """The same picture, with every arrowhead replaced at the last moment, when a
     path is drawn: that also reaches explicit ones such as [-latex]."""
     changed = _before_body(document, r"""\usetikzlibrary{arrows.meta}
-\makeatletter\let\tzp@o@tips\pgfusepath
+\makeatletter""" + _TIP_HOOK + r"""\let\tzp@o@tips\pgfusepath
 \def\pgfusepath#1{\begingroup
-  \ifx\pgf@start@tip@sequence\pgfutil@empty\else\pgfsetarrowsstart{Stealth}\fi
-  \ifx\pgf@end@tip@sequence\pgfutil@empty\else\pgfsetarrowsend{Stealth}\fi
+  \tzp@tip\pgf@start@tip@sequence\ifx\tzp@kk\tzp@what\pgfsetarrowsstart{Stealth}\fi
+  \tzp@tip\pgf@end@tip@sequence\ifx\tzp@kk\tzp@what\pgfsetarrowsend{Stealth}\fi
   \tzp@o@tips{#1}\endgroup}
 \makeatother
 """)
@@ -530,6 +547,8 @@ def generation_schema() -> dict:
 
     # Only TeX can measure these; the model is asked for the commonest forms alone.
     del defs["node"]["properties"]["pad"], defs["node"]["properties"]["aspect"], defs["edge"]["properties"]["pos"]
+    for f in ("dash", "double", "starttip", "endtip"):
+        del defs["edge"]["properties"][f]
     defs["node"]["properties"]["shape"]["enum"].remove("diamond")
 
     def cut(s):
@@ -687,6 +706,7 @@ def _feedback(problems):
 _HOOK = r"""
 \makeatletter\ifcsname tikz@@command@path\endcsname
 \pdfcompresslevel=0 \pdfobjcompresslevel=0
+%TIPS%
 \newcount\tzp@n \newcount\tzp@p \gdef\tzp@out{}\def\tzp@node{}\def\tzp@path{0}\def\tzp@dash{}
 \def\tzp@add#1{\xdef\tzp@out{\tzp@out#1/}}
 \def\tzp@h#1{\pdfescapehex{\detokenize\expandafter{#1}}}
@@ -739,10 +759,11 @@ _HOOK = r"""
 \let\tzp@o@use\pgfusepath
 \def\pgfusepath#1{\begingroup
     \tzp@hex{pgfstrokecolor}\tzp@c\tzp@hex{pgffillcolor}\tzp@d
+    \tzp@tip\pgf@start@tip@sequence\let\tzp@ka\tzp@kk\tzp@tip\pgf@end@tip@sequence\let\tzp@kb\tzp@kk
     \tzp@add{U|\tzp@path|\tzp@node|#1|\tzp@c|\tzp@d|\the\pgflinewidth|%
-      \ifx\pgf@start@tip@sequence\pgfutil@empty\else1\fi|\ifx\pgf@end@tip@sequence\pgfutil@empty\else1\fi|\tzp@dash|%
+      \tzp@ka|\tzp@kb|\tzp@dash|%
       \tzp@parent|\tzp@rgbx|\tzp@lw|\tzp@so|\tzp@fo|%
-      \iftikz@mode@double1\fi|\iftikz@decoratepath1\fi|\tzp@pat}%
+      \iftikz@mode@double\pgfinnerlinewidth\fi|\iftikz@decoratepath1\fi|\tzp@pat}%
   \endgroup\tzp@o@use{#1}}
 \def\tzp@seg#1#2{% #1: target, #2: bend
   \ifx\tikz@moveto@waiting\relax\tzp@pt{\pgfqpoint{\tikz@lastx}{\tikz@lasty}}\tzp@f
@@ -825,7 +846,8 @@ def probe_document(document: str) -> Optional[Draft]:
     """Never raises: without a draft the import still works, only less well."""
     from .render import RenderError, compile_tex
     for texts in (_text_hook(document), ""):       # a text can be too fragile to be moved
-        probe = _before_body(document, _HOOK.replace("%TEXTS%", texts))
+        probe = _before_body(document, r"\ifdefined\usetikzlibrary\usetikzlibrary{arrows.meta}\fi" + "\n"
+                             + _HOOK.replace("%TIPS%", _TIP_HOOK).replace("%TEXTS%", texts))
         if probe is None:
             return None
         try:
@@ -995,9 +1017,11 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
                 for lab in s[-1]:
                     text_node(lab, tuple(e.values()))
                 continue
-            tips = (u[7] and k == 0, u[8] and k == len(segs) - 1)
+            tips = (u[7] if k == 0 else "", u[8] if k == len(segs) - 1 else "")
             if any(tips):
                 e["arrow"] = "<" * bool(tips[0]) + "-" + ">" * bool(tips[1])
+                if not u[15]:
+                    e.update((f, kind) for f, kind in zip(("starttip", "endtip"), tips) if kind in TIPS)
             if s[4]:
                 bend = _bend(s[4])
                 if bend:
@@ -1010,11 +1034,23 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
                 notes.append(f"{where} does not run from centre to centre")
             if u[4] != "000000":
                 e["color"] = "#" + u[4]
-            if _line_width(u[6]):
-                e["width"] = _line_width(u[6])
+            width = _pen(u)
+            if _line_width(width):
+                e["width"] = _line_width(width)
+            implied = [kind == "implies" for kind in tips if kind]
+            if any(implied) and not u[15] or u[15] and not all(implied):
+                notes.append(f"the arrowheads of {where} cannot be expressed on such a line")
+            if u[15]:
+                e["double"] = True
+                if abs(_pt(u[15]) - 0.6) > 0.05:
+                    notes.append(f"the distance between the two lines of {where} cannot be expressed: ours is 0.6pt")
             if u[9]:
-                e["dashed"] = True
-                if u[9].replace(" ", "") != "{3pt}{3pt}":   # `dashed` has exactly this pattern
+                known = _dash_name(u[9], _pt(width))
+                if known and known != "dashed" and not u[15]:
+                    e["dash"] = known
+                elif not u[15]:
+                    e["dashed"] = True
+                if not known or u[15]:
                     notes.append(f"the dash pattern of {where} cannot be expressed")
             for lab in s[-1]:
                 own = use.get(("n", lab[1]))
@@ -1072,20 +1108,37 @@ def _off_centre(s, a, b):
     return False
 
 
-def _paint_notes(what, u, layer) -> list:
+def _dash_name(pattern, w):
+    """'{3pt}{2pt}' -> 'densely dashed', or "" for a pattern that is not ours."""
+    parts = re.findall(r"\{([^{}]*)\}", pattern.replace("\\pgflinewidth", f"{w}pt").replace("\\the", ""))
+    try:
+        found = [_pt(p.strip()) for p in parts]
+    except ValueError:
+        return ""
+    ours = {"dashed": (3, 3), "densely dashed": (3, 2), "dotted": (w, 2), "densely dotted": (w, 1), "dashdotted": (3, 2, w, 2)}
+    return next((name for name, p in ours.items()
+                 if len(p) == len(found) and all(abs(a - b) < 0.01 for a, b in zip(p, found))), "")
+
+
+def _pen(u):
+    """The width of one stroke: of a double line TeX tells both and the gap."""
+    return f"{(_pt(u[6]) - _pt(u[15])) / 2}pt" if u[15] else u[6]
+
+
+def _paint_notes(what, u, layer, node=False) -> list:
     """What a scene cannot say about the way a path or a border is painted."""
     draw, fill = "draw" in u[3], "fill" in u[3]
     found = []
     if draw and float(u[13]) != 1 or fill and float(u[14]) != 1:
         found.append("is transparent")
-    if draw and u[15]:
+    if draw and u[15] and node:
         found.append("is a double line")
     if u[16]:
         found.append("is decorated")
     if fill and u[17] or layer:
         found.append("has a pattern, a shading or a shadow")
-    if draw and min(abs(w - _pt(u[6])) for w in _LINE_WIDTHS) > 0.05:
-        found.append(f"has the line width {_pt(u[6]):.3g}pt, and only the named ones exist")
+    if draw and min(abs(w - _pt(_pen(u))) for w in _LINE_WIDTHS) > 0.05:
+        found.append(f"has the line width {_pt(_pen(u)):.3g}pt, and only the named ones exist")
     return [f"{what} {why}, which a scene cannot express" for why in found]
 
 
@@ -1094,7 +1147,7 @@ def _draft_node(r, u, box, taken, notes, odd_paint):
     taken.add(n["id"])
     who = f"node {n['id']}"
     if u:
-        notes += _paint_notes(who, u, odd_paint.get(("n", r[1])))
+        notes += _paint_notes(who, u, odd_paint.get(("n", r[1])), node=True)
     if any(abs(float(v) - one) > 0.001 for v, one in zip(r[22].split(","), (1, 0, 0, 1))):
         notes.append(f"{who} is rotated or scaled, which a scene cannot express")
     if r[10] and float(r[23]) != 1:
@@ -1245,6 +1298,8 @@ def _reversed(e):
     e = dict(e, **{"from": e["to"], "to": e["from"]})
     if "arrow" in e:
         e["arrow"] = {"->": "<-", "<-": "->", "<->": "<->"}[e["arrow"]]
+    tips = e.pop("starttip", None), e.pop("endtip", None)
+    e.update((f, kind) for f, kind in zip(("endtip", "starttip"), tips) if kind)
     if "bend" in e:
         e["bend"] = -e["bend"]
     if "pos" in e:
