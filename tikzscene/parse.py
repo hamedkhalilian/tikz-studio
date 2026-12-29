@@ -23,6 +23,8 @@ _NODE_RE = re.compile(rf"\\node(?:\[([^\]]*)\])? \(({_ID})\) at \(({_NUM}),({_NU
 _DRAW_RE = re.compile(rf"\\draw(?:\[((?:[^\]{{}}]|\{{[^{{}}]*\}})*)\])? \(({_ID})\) (--|to\[bend (left|right)=(\d+)\])")
 _TIPS_RE = re.compile(r"(?:\{([^{}]*)\})?-(?:\{([^{}]*)\})?")
 _TIP_NAMES = {tikz: name for name, tikz in TIPS.items()}
+_CURVE_RE = re.compile(rf"\\(draw|fill)(?:\[((?:[^\]{{}}]|\{{[^{{}}]*\}})*)\])? plot\[smooth( cycle)?, tension=({_NUM})\]"
+                       rf" coordinates \{{(\({_NUM},{_NUM}\)(?: \({_NUM},{_NUM}\))*)\}};")
 _POINT_RE = re.compile(rf"\\coordinate \(({_ID})\) at \(({_NUM}),({_NUM})\);")
 _SWAPPED = re.compile(r" node\[(?:midway|pos=0\.([0-9]{1,2})), auto, swap\] ")
 _TARGET_RE = re.compile(rf" \(({_ID})\);")
@@ -37,11 +39,14 @@ def from_tikz(src: str) -> dict:
         lines = lines[len(_OPEN):-1]                  # the whole .tex file that we write ourselves
     if len(lines) < 2 or lines[0] != BEGIN or lines[-1] != END:
         raise NotOurDialect("expected exactly one TikZ Studio tikzpicture")
-    defined, nodes, edges, stage = set(), [], [], 0   # colours, nodes, edges
+    defined, curves, nodes, edges, stage = set(), [], [], [], 0
     for ln in lines[1:-1]:
         if ln.startswith("\\definecolor"):
             _in_order(stage == 0, ln)
             defined.add(_colour_def(ln))
+        elif re.match(r"\\(draw|fill)(\[.*\])? plot", ln):
+            _in_order(stage == 0, ln)
+            curves.append(_curve(ln, defined))
         elif ln.startswith("\\node"):
             _in_order(stage <= 1, ln)
             stage = 1
@@ -61,14 +66,18 @@ def from_tikz(src: str) -> dict:
             edges.append(e)
         else:
             raise NotOurDialect(f"unexpected line: {ln}")
+        if curves and stage == 0 and ln.startswith("\\definecolor"):
+            _in_order(False, ln)
     scene = {"version": VERSION, "nodes": nodes, "edges": edges}
+    if curves:
+        scene["curves"] = curves
     validate(scene)            # dialect-shaped but invalid -> SceneError
     return scene
 
 
 def _in_order(ok, ln):
     if not ok:
-        raise NotOurDialect(f"out of order (colours, then nodes, then edges): {ln}")
+        raise NotOurDialect(f"out of order (colours, curves, nodes, edges): {ln}")
 
 
 def _colour_def(ln):
@@ -166,6 +175,60 @@ def _node(ln, defined):
     return n
 
 
+def _line_option(e, o):
+    """What curves and edges share. Returns the tips if they are given by name."""
+    if o in ARROWS:
+        e["arrow"] = o
+    elif o in WIDTHS:
+        e["width"] = o
+    elif o == "dashed":
+        e["dashed"] = True
+    elif o in DASHES:
+        e["dash"] = o
+    elif _TIPS_RE.fullmatch(o) and o != "-":
+        return _TIPS_RE.fullmatch(o).groups()
+    else:
+        raise NotOurDialect(f"unknown option {o!r}")
+    return None
+
+
+def _named_tips(e, tips):
+    if tips:
+        e["arrow"] = "<" * (tips[0] is not None) + "-" + ">" * (tips[1] is not None)
+        plain = "Implies" if e.get("double") else "Stealth"
+        for f, name in zip(("starttip", "endtip"), tips):
+            if name in _TIP_NAMES:
+                e[f] = _TIP_NAMES[name]
+            elif name not in (None, plain):
+                raise NotOurDialect(f"unknown arrow tip {name!r}")
+        if not e.get("double") and not {"starttip", "endtip"} & set(e):
+            raise NotOurDialect("arrow tips by name where '->' would do")
+
+
+def _curve(ln, defined):
+    m = _CURVE_RE.fullmatch(ln)
+    if not m:
+        raise NotOurDialect(f"not a TikZ Studio curve: {ln}")
+    kind, opts, closed, tension, points = m.groups()
+    c = {"points": [[_mm(v) for v in q.split(",")] for q in points[1:-1].split(") (")]}
+    if closed:
+        c["closed"] = True
+    if _mm(tension) != 7:
+        c["tension"] = _mm(tension)
+    if kind == "draw":
+        c["draw"] = "#000000"
+    tips = None
+    for o in _split(opts):
+        if o.startswith("draw=") and kind == "draw":
+            c["draw"] = _hex(o[5:], defined)
+        elif o.startswith("fill="):
+            c["fill"] = _hex(o[5:], defined)
+        else:
+            tips = _line_option(c, o) or tips
+    _named_tips(c, tips)
+    return c
+
+
 def _edge(ln, defined):
     m = _DRAW_RE.match(ln)
     if not m:
@@ -194,34 +257,15 @@ def _edge(ln, defined):
         e["bend"] = int(deg) if side == "left" else -int(deg)
     tips, rounded = None, False
     for o in _split(opts):
-        if o in ARROWS:
-            e["arrow"] = o
-        elif o.startswith("draw="):
+        if o.startswith("draw="):
             e["color"] = _hex(o[5:], defined)
-        elif o in WIDTHS:
-            e["width"] = o
-        elif o == "dashed":
-            e["dashed"] = True
-        elif o in DASHES:
-            e["dash"] = o
         elif o == "line cap=round":
             rounded = True
         elif o == "double":
             e["double"] = True
-        elif _TIPS_RE.fullmatch(o) and o != "-":
-            tips = _TIPS_RE.fullmatch(o).groups()
         else:
-            raise NotOurDialect(f"unknown edge option {o!r}")
-    if tips:
-        e["arrow"] = "<" * (tips[0] is not None) + "-" + ">" * (tips[1] is not None)
-        plain = "Implies" if e.get("double") else "Stealth"
-        for f, name in zip(("starttip", "endtip"), tips):
-            if name in _TIP_NAMES:
-                e[f] = _TIP_NAMES[name]
-            elif name not in (None, plain):
-                raise NotOurDialect(f"unknown arrow tip {name!r}")
-        if not e.get("double") and not {"starttip", "endtip"} & set(e):
-            raise NotOurDialect("arrow tips by name where '->' would do")
+            tips = _line_option(e, o) or tips
+    _named_tips(e, tips)
     if e.get("double") and "arrow" in e and not tips:
         raise NotOurDialect("a double line needs the tip {Implies}")
     if label is not None:

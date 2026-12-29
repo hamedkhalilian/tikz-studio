@@ -550,6 +550,7 @@ def generation_schema() -> dict:
     `validate` checks the answer against all of them."""
     full = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
     defs = full["definitions"]
+    del full["properties"]["curves"]
 
     # Only TeX can measure these; the model is asked for the commonest forms alone.
     del defs["node"]["properties"]["pad"], defs["node"]["properties"]["aspect"], defs["edge"]["properties"]["pos"]
@@ -1011,15 +1012,19 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
         return _touching(_xy(s[2:]), boxes)
 
     names = {n["id"]: _source_name(r) for n, r in zip(nodes, texts)}
+    places = {}                            # (x, y) in mm -> id of the point there
     on_line, loose, second, kept = {}, [], {}, []
 
     def text_node(r, ends):
         nodes.append(_draft_node(r, use.get(("n", r[1])), corners[r[1]], taken, notes, odd_paint))
         told[id(nodes[-1])] = r
+        if nodes[-1]["shape"] == "point":      # -- coordinate (m) --: a place on the line, with a name
+            n = nodes[-1]
+            by_name[r[1]] = places.setdefault((n["x"], n["y"]), n["id"])
+            boxes[n["id"]] = corners[r[1]]
+            return
         if None not in ends:
             on_line[nodes[-1]["id"]] = [names.get(i) or i for i in ends]
-
-    places = {}                            # (x, y) in mm -> id of the point there
 
     def point(s):
         """An end of a line on the bare paper."""
@@ -1028,7 +1033,7 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
             return None
         at = (_mm(x), _mm(y))
         if at not in places:
-            name = next((names[n["id"]] for n in nodes if n["shape"] == "point" and (n["x"], n["y"]) == at), "")
+            name = next((names.get(n["id"], "") for n in nodes if n["shape"] == "point" and (n["x"], n["y"]) == at), "")
             places[at] = unique_id(name or "p", taken)
             taken.add(places[at])
             boxes[places[at]] = [(x, y)]
@@ -1125,7 +1130,7 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
                     side = 0
                 if side == 0:              # not where our edge labels go: a text of its own
                     text_node(lab, (end(s[2]), end(s[3])))
-                    loose.append(nodes[-1]["id"])
+                    loose += [nodes[-1]["id"]] * (nodes[-1]["id"] in on_line)
                     continue
                 e["label"] = _template(lab, f"the text on {where}", notes)
                 if any(abs(float(v) - one) > 0.001 for v, one in zip(lab[22].split(","), (1, 0, 0, 1))):

@@ -78,6 +78,7 @@ main{flex:1 1 auto;display:flex;min-height:0}
 .sel{fill:none;stroke:#B7791F;stroke-dasharray:5 4;pointer-events:none}
 .halo{fill:none;stroke:#B7791F;opacity:.3;pointer-events:none;stroke-linecap:round}
 .handle{fill:#fff;stroke:#B7791F}
+.add{cursor:copy;opacity:.75}
 .bend{fill:#B7791F;stroke:#fff;cursor:grab}
 .end{cursor:grab}
 .guide{stroke:#B7791F;fill:none;pointer-events:none}
@@ -132,7 +133,7 @@ input[type=range]{accent-color:var(--amber);width:100%;min-width:0}
 input:disabled,select:disabled{opacity:.4}
 .seg{display:flex;border:1px solid var(--line-major);border-radius:6px;overflow:hidden;width:100%}
 .seg button{flex:1;border:0;background:var(--field);height:28px;cursor:pointer;display:grid;place-items:center;padding:0 6px}
-.seg.tips{flex-wrap:wrap} .seg.tips button{flex:1 0 25px;padding:0} .seg.tips svg{display:block}
+.seg.tips{flex-wrap:wrap} .seg.tips button{flex:1 0 25px;padding:0} .seg.tips svg{display:block} .seg.tips button:disabled{opacity:.35;cursor:default}
 .seg button+button{border-left:1px solid var(--line)}
 .seg button:hover{background:var(--hover)}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--on-ink)} .seg button:focus-visible{outline-offset:-3px}
@@ -207,6 +208,7 @@ dialog .actions{justify-content:flex-end;margin:0}
     <button class="tool" data-tool="circle" title="Circle (C). Double-click or Shift+C: stays on for several." aria-label="Circle"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/></svg><span>Circle</span></button>
     <button class="tool" data-tool="ellipse" title="Ellipse (E). Double-click or Shift+E: stays on for several." aria-label="Ellipse"><svg class="i" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="6"/></svg><span>Ellipse</span></button>
     <button class="tool" data-tool="diamond" title="Diamond, for a decision (D). Double-click or Shift+D: stays on for several." aria-label="Diamond"><svg class="i" viewBox="0 0 24 24"><path d="M12 4.500L21 12l-9 7.500L3 12z"/></svg><span>Diamond</span></button>
+    <button class="tool" data-tool="curve" title="Curve (B): drag a round shape, then pull its dots into any form. A small dot between them adds a point." aria-label="Curve"><svg class="i" viewBox="0 0 24 24"><path d="M5 9c1-5 8-5 10-3s6 1 5 6-4 3-6 6-6 1-7-1-3-4-2-8z"/></svg><span>Curve</span></button>
     <button class="tool" data-tool="text" title="Text without a border (T). Double-click or Shift+T: stays on for several." aria-label="Text"><svg class="i" viewBox="0 0 24 24"><path d="M6 6h12M12 6v12M9.5 18h5"/></svg><span>Text</span></button>
     <button class="tool" data-tool="dot" title="Point (P): click for a dot, such as a vertex of a graph. Stays on for several; Esc ends it." aria-label="Point"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.4" fill="currentColor"/></svg><span>Point</span></button>
     <button class="tool" data-tool="line" title="Line (L): drag from anywhere to anywhere. Or click, click, click for several segments. Double-click or Shift+L: stays on." aria-label="Line"><svg class="i" viewBox="0 0 24 24"><path d="M4 19L20 5"/></svg><span>Line</span></button>
@@ -316,6 +318,8 @@ const NAMED_INV = new Map([["black", "#000000"], ["white", "#FFFFFF"]]);
 const NODE_KEYS = new Set(["id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill",
   "textcolor", "width", "rounded", "aspect", "label"]);
 const EDGE_KEYS = new Set(["from", "to", "arrow", "bend", "color", "width", "dashed", "dash", "double", "starttip", "endtip", "label", "label2", "pos"]);
+const CURVE_KEYS = new Set(["points", "closed", "tension", "draw", "fill", "width", "dashed", "dash", "arrow", "starttip", "endtip"]);
+const CURVE_POINTS = 60, TENSION = [0, 20];
 const CURVE_LIMIT_PT = 1000, PT_PER_MM = 72.27 / 25.4;
 const CHAR_PT = 10.5, SEP_PT = 3.3333, LINE_PT = 12.0, EDGE_PT = 2.0;
 
@@ -427,8 +431,8 @@ function curveGapPt(a, b) {
 
 /* ---- validation ---- */
 function validate(scene) {
-  if (!isObject(scene) || Object.keys(scene).sort().join() !== "edges,nodes,version")
-    throw new SceneError(["scene must be an object with exactly: version, nodes, edges"]);
+  if (!isObject(scene) || Object.keys(scene).filter(k => k !== "curves").sort().join() !== "edges,nodes,version")
+    throw new SceneError(["scene must be an object with exactly: version, nodes, edges, and curves if there are any"]);
   const p = [];
   if (scene.version !== VERSION) p.push("version: must be " + VERSION);
   if (!Array.isArray(scene.nodes) || !Array.isArray(scene.edges))
@@ -436,6 +440,10 @@ function validate(scene) {
   const ids = new Set(), good = new Map();
   scene.nodes.forEach((n, k) => checkNode(p, "nodes[" + k + "]", n, ids, good));
   scene.edges.forEach((e, k) => checkEdge(p, "edges[" + k + "]", e, ids, good));
+  if (has(scene, "curves")) {
+    if (!Array.isArray(scene.curves) || !scene.curves.length) throw new SceneError(p.concat("curves must be a non-empty array (omit it for none)"));
+    scene.curves.forEach((c, k) => checkCurve(p, "curves[" + k + "]", c));
+  }
   if (p.length) throw new SceneError(p);
 }
 function checkNode(p, w, n, ids, good) {
@@ -498,6 +506,19 @@ function checkEdge(p, w, e, ids, good) {
     }
   }
   if (has(e, "color")) checkColour(p, w + ".color", e.color, "#000000");
+  checkLine(p, w, e);
+  if (has(e, "label")) checkLabel(p, w + ".label", e.label);
+  if (has(e, "label2")) {
+    checkLabel(p, w + ".label2", e.label2);
+    if (!has(e, "label")) p.push(w + ".label2: needs 'label' -- it is the text on the other side");
+  }
+  if (has(e, "pos")) {
+    checkInt(p, w + ".pos", e.pos, ...POS);
+    if (e.pos === 50) p.push(w + ".pos: 50 is the middle, the default -- omit the field");
+    if (!has(e, "label")) p.push(w + ".pos: needs 'label' -- it says where the label sits");
+  }
+}
+function checkLine(p, w, e) {
   if (has(e, "width") && !WIDTHS.includes(e.width)) p.push(w + ".width: one of " + WIDTHS.join(", "));
   if (has(e, "dashed") && e.dashed !== true) p.push(w + ".dashed: store true or omit the field");
   if (has(e, "dash")) {
@@ -512,16 +533,26 @@ function checkEdge(p, w, e, ids, good) {
     if (!TIPS.has(e[f])) p.push(w + "." + f + ": one of " + [...TIPS.keys()].join(", ") + " (omit for Stealth)");
     if (!ARROWS.includes(e.arrow) || !e.arrow.includes(sign)) p.push(w + "." + f + ": 'arrow' has no tip at this end");
   }
-  if (has(e, "label")) checkLabel(p, w + ".label", e.label);
-  if (has(e, "label2")) {
-    checkLabel(p, w + ".label2", e.label2);
-    if (!has(e, "label")) p.push(w + ".label2: needs 'label' -- it is the text on the other side");
+}
+function checkCurve(p, w, c) {
+  if (!checkFields(p, w, c, CURVE_KEYS, ["points"])) return;
+  if (has(c, "closed") && c.closed !== true) p.push(w + ".closed: store true or omit the field");
+  const least = has(c, "closed") ? 3 : 2;
+  if (!(Array.isArray(c.points) && c.points.length >= least && c.points.length <= CURVE_POINTS
+      && c.points.every(q => Array.isArray(q) && q.length === 2 && q.every(v => isInt(v) && Math.abs(v) <= XY_MAX))))
+    p.push(w + ".points: " + least + " to " + CURVE_POINTS + " pairs of whole mm within " + XY_MAX);
+  if (has(c, "tension")) {
+    checkInt(p, w + ".tension", c.tension, ...TENSION);
+    if (c.tension === 7) p.push(w + ".tension: 7 is the default -- omit the field");
   }
-  if (has(e, "pos")) {
-    checkInt(p, w + ".pos", e.pos, ...POS);
-    if (e.pos === 50) p.push(w + ".pos: 50 is the middle, the default -- omit the field");
-    if (!has(e, "label")) p.push(w + ".pos: needs 'label' -- it says where the label sits");
+  for (const f of ["draw", "fill"]) if (has(c, f)) checkColour(p, w + "." + f, c[f]);
+  if (!has(c, "draw")) {
+    for (const f of ["width", "dashed", "dash", "arrow"]) if (has(c, f)) p.push(w + "." + f + ": needs 'draw' -- there is no line");
+    if (!has(c, "fill")) p.push(w + ": needs 'draw' or 'fill'");
   }
+  if (has(c, "arrow") && has(c, "closed")) p.push(w + ".arrow: a closed line has no ends");
+  if (has(c, "arrow") && !ARROWS.includes(c.arrow)) p.push(w + ".arrow: one of " + ARROWS.join(", ") + " (omit for a plain line)");
+  checkLine(p, w, c);
 }
 function checkFields(p, w, obj, allowed, required) {
   if (!isObject(obj)) { p.push(w + ": must be an object"); return false; }
@@ -558,9 +589,11 @@ function toTikz(scene) {
   const used = new Set();
   for (const n of scene.nodes) for (const f of ["draw", "fill", "textcolor"]) if (has(n, f)) used.add(n[f]);
   for (const e of scene.edges) if (has(e, "color")) used.add(e.color);
+  for (const c of scene.curves || []) for (const f of ["draw", "fill"]) if (has(c, f)) used.add(c[f]);
   const custom = [...used].filter(c => !NAMED.has(c)).sort();
   return [HEADER, BEGIN,
     ...custom.map(c => "  \\definecolor{" + colorName(c) + "}{HTML}{" + c.slice(1) + "}"),
+    ...(scene.curves || []).map(c => "  " + curveTikz(c)),
     ...scene.nodes.map(n => "  " + nodeTikz(n)),
     ...scene.edges.map(e => "  " + edgeTikz(e, pointIds(scene.nodes))),
     END].join("\n") + "\n";
@@ -587,6 +620,16 @@ function nodeTikz(n) {
   if (has(n, "pad")) o.push("inner sep=" + n.pad + "pt");
   return "\\node" + bracket(o) + " (" + n.id + ") at (" + mmToCm(n.x) + "," + mmToCm(n.y) + ") {"
     + (n.label || "") + "};";
+}
+function curveTikz(c) {
+  const o = has(c, "arrow") ? [tipsTikz(c)] : [];
+  if (has(c, "draw") && c.draw !== "#000000") o.push("draw=" + colorName(c.draw));
+  if (has(c, "fill")) o.push("fill=" + colorName(c.fill));
+  if (has(c, "width")) o.push(c.width);
+  if (c.dashed) o.push("dashed");
+  if (has(c, "dash")) o.push(c.dash);
+  return "\\" + (has(c, "draw") ? "draw" : "fill") + bracket(o) + " plot[smooth" + (c.closed ? " cycle" : "") + ", tension=" + mmToCm(has(c, "tension") ? c.tension : 7)
+    + "] coordinates {" + c.points.map(([x, y]) => "(" + mmToCm(x) + "," + mmToCm(y) + ")").join(" ") + "};";
 }
 function tipsTikz(e) {
   if (!e.double && !has(e, "starttip") && !has(e, "endtip")) return e.arrow;
@@ -617,6 +660,8 @@ function wrapDocument(tikz) {
 const COLOUR_RE = /^\\definecolor\{c([0-9A-F]{6})\}\{HTML\}\{([0-9A-F]{6})\}$/;
 const NODE_RE = /^\\node(?:\[([^\]]*)\])? \(([a-z][a-z0-9]*)\) at \((-?\p{Nd}+(?:\.\p{Nd}+)?),(-?\p{Nd}+(?:\.\p{Nd}+)?)\) (?=\{)/u;
 const DRAW_RE = /^\\draw(?:\[((?:[^\]{}]|\{[^{}]*\})*)\])? \(([a-z][a-z0-9]*)\) (?:--|to\[bend (left|right)=(\p{Nd}+)\])/u;
+const NUM = "-?\\p{Nd}+(?:\\.\\p{Nd}+)?", PAIR = "\\(" + NUM + "," + NUM + "\\)";
+const CURVE_RE = new RegExp("^\\\\(draw|fill)(?:\\[((?:[^\\]{}]|\\{[^{}]*\\})*)\\])? plot\\[smooth( cycle)?, tension=(" + NUM + ")\\] coordinates \\{(" + PAIR + "(?: " + PAIR + ")*)\\};$", "u");
 const POINT_RE = /^\\coordinate \(([a-z][a-z0-9]*)\) at \((-?\p{Nd}+(?:\.\p{Nd}+)?),(-?\p{Nd}+(?:\.\p{Nd}+)?)\);$/u;
 const SWAPPED = /^ node\[(?:midway|pos=0\.([0-9]{1,2})), auto, swap\] /;
 const TIPS_RE = /^(?:\{([^{}]*)\})?-(?:\{([^{}]*)\})?$/;
@@ -632,13 +677,17 @@ function fromTikz(src) {
     lines.splice(0, lines.length, ...lines.slice(open.length, -1));       // the .tex file we write ourselves
   if (lines.length < 2 || lines[0].s !== BEGIN || lines[lines.length - 1].s !== END)
     throw new NotOurDialect("expected exactly one TikZ Studio tikzpicture");
-  const defined = new Set(), nodes = [], edges = [];
+  const defined = new Set(), curves = [], nodes = [], edges = [];
   let stage = 0;
   for (const { s, no } of lines.slice(1, -1)) {
     try {
       if (s.startsWith("\\definecolor")) {
         inOrder(stage === 0, s);
         defined.add(parseColourDef(s));
+        inOrder(!curves.length, s);
+      } else if (/^\\(draw|fill)(\[.*\])? plot/.test(s)) {
+        inOrder(stage === 0, s);
+        curves.push(parseCurve(s, defined));
       } else if (s.startsWith("\\node")) {
         inOrder(stage <= 1, s);
         stage = 1;
@@ -661,11 +710,12 @@ function fromTikz(src) {
     }
   }
   const scene = { version: VERSION, nodes, edges };
+  if (curves.length) scene.curves = curves;
   validate(scene);
   return scene;
 }
 function inOrder(ok, s) {
-  if (!ok) throw new NotOurDialect("out of order (colours, then nodes, then edges): " + s);
+  if (!ok) throw new NotOurDialect("out of order (colours, curves, nodes, edges): " + s);
 }
 function parseColourDef(s) {
   const m = COLOUR_RE.exec(s);
@@ -722,6 +772,42 @@ function parseNode(s, defined) {
   if (label) n.label = label;
   return n;
 }
+/* What curves and edges share. Returns the tips if they are given by name. */
+function lineOption(e, o) {
+  if (ARROWS.includes(o)) e.arrow = o;
+  else if (WIDTHS.includes(o)) e.width = o;
+  else if (o === "dashed") e.dashed = true;
+  else if (DASHES.includes(o)) e.dash = o;
+  else if (TIPS_RE.test(o) && o !== "-") return TIPS_RE.exec(o).slice(1);
+  else throw new NotOurDialect("unknown option " + quote(o));
+  return null;
+}
+function namedTips(e, tips) {
+  if (tips) {
+    e.arrow = (tips[0] !== undefined ? "<" : "") + "-" + (tips[1] !== undefined ? ">" : "");
+    ["starttip", "endtip"].forEach((f, i) => {
+      if (TIP_NAMES.has(tips[i])) e[f] = TIP_NAMES.get(tips[i]);
+      else if (tips[i] !== undefined && tips[i] !== (e.double ? "Implies" : "Stealth")) throw new NotOurDialect("unknown arrow tip " + quote(tips[i]));
+    });
+    if (!e.double && !has(e, "starttip") && !has(e, "endtip")) throw new NotOurDialect("arrow tips by name where '->' would do");
+  }
+}
+function parseCurve(s, defined) {
+  const m = CURVE_RE.exec(s);
+  if (!m) throw new NotOurDialect("not a TikZ Studio curve: " + s);
+  const c = { points: m[5].slice(1, -1).split(") (").map(q => q.split(",").map(parseMm)) };
+  if (m[3]) c.closed = true;
+  if (parseMm(m[4]) !== 7) c.tension = parseMm(m[4]);
+  if (m[1] === "draw") c.draw = "#000000";
+  let tips = null;
+  for (const o of splitOptions(m[2])) {
+    if (o.startsWith("draw=") && m[1] === "draw") c.draw = parseColour(o.slice(5), defined);
+    else if (o.startsWith("fill=")) c.fill = parseColour(o.slice(5), defined);
+    else tips = lineOption(c, o) || tips;
+  }
+  namedTips(c, tips);
+  return c;
+}
 function parseEdge(s, defined) {
   const m = DRAW_RE.exec(s);
   if (!m) throw new NotOurDialect("not a TikZ Studio edge: " + s);
@@ -749,24 +835,12 @@ function parseEdge(s, defined) {
   }
   let tips = null, rounded = false;
   for (const o of splitOptions(m[1])) {
-    if (ARROWS.includes(o)) e.arrow = o;
-    else if (o.startsWith("draw=")) e.color = parseColour(o.slice(5), defined);
-    else if (WIDTHS.includes(o)) e.width = o;
-    else if (o === "dashed") e.dashed = true;
-    else if (DASHES.includes(o)) e.dash = o;
+    if (o.startsWith("draw=")) e.color = parseColour(o.slice(5), defined);
     else if (o === "line cap=round") rounded = true;
     else if (o === "double") e.double = true;
-    else if (TIPS_RE.test(o) && o !== "-") tips = TIPS_RE.exec(o).slice(1);
-    else throw new NotOurDialect("unknown edge option " + quote(o));
+    else tips = lineOption(e, o) || tips;
   }
-  if (tips) {
-    e.arrow = (tips[0] !== undefined ? "<" : "") + "-" + (tips[1] !== undefined ? ">" : "");
-    ["starttip", "endtip"].forEach((f, i) => {
-      if (TIP_NAMES.has(tips[i])) e[f] = TIP_NAMES.get(tips[i]);
-      else if (tips[i] !== undefined && tips[i] !== (e.double ? "Implies" : "Stealth")) throw new NotOurDialect("unknown arrow tip " + quote(tips[i]));
-    });
-    if (!e.double && !has(e, "starttip") && !has(e, "endtip")) throw new NotOurDialect("arrow tips by name where '->' would do");
-  }
+  namedTips(e, tips);
   if (e.double && has(e, "arrow") && !tips) throw new NotOurDialect("a double line needs the tip {Implies}");
   if (label !== undefined) e.label = label;
   if (at && at[1]) e.pos = Number(at[1].padEnd(2, "0"));
@@ -1331,8 +1405,9 @@ function tipShape(kind, w) {
 }
 const tipOf = (e, end) => e.double ? "implies" : e[end === "p3" ? "endtip" : "starttip"] || "";
 /* Everything the canvas draws for one edge. */
-function edgeGeometry(e, a, b) {
-  const c = edgeCurve(a, b, e.bend), lw = lineWidthPt(e), tip = stealth(lw);
+/* The line of e along c, shortened for its tips, and the tips. */
+function cutEnds(e, c) {
+  const lw = lineWidthPt(e), tip = stealth(lw);
   const line = { ...c }, tips = [], marks = [];
   const cut = (end, support) => {
     const p = c[end], dx = p.x - support.x, dy = p.y - support.y, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
@@ -1349,6 +1424,34 @@ function edgeGeometry(e, a, b) {
   };
   if (e.arrow === "->" || e.arrow === "<->") cut("p3", c.p2 || c.p0);
   if (e.arrow === "<-" || e.arrow === "<->") cut("p0", c.p1 || c.p3);
+  return { line, tips, marks };
+}
+/* pgflibraryplothandlers: the line leaves each point in the direction of its two neighbours. */
+function curveSegments(c) {
+  const P = c.points.map(([x, y]) => ({ x, y })), n = P.length, k = 0.2775 * (has(c, "tension") ? c.tension : 7) / 10, out = [];
+  const at = i => c.closed ? P[(i + n) % n] : P[i], step = i => c.closed || i > 0 && i < n - 1 ? { x: k * (at(i + 1).x - at(i - 1).x), y: k * (at(i + 1).y - at(i - 1).y) } : { x: 0, y: 0 };
+  for (let i = 0; i < (c.closed ? n : n - 1); i++) {
+    const p0 = at(i), p3 = at(i + 1), u = step(i), v = step(c.closed ? (i + 1) % n : i + 1);
+    out.push({ p0, p1: { x: p0.x + u.x, y: p0.y + u.y }, p2: { x: p3.x - v.x, y: p3.y - v.y }, p3 });
+  }
+  return out;
+}
+function curveGeometry(c) {
+  const segs = curveSegments(c), last = segs.length - 1, same = (p, q) => p.x === q.x && p.y === q.y;
+  if (!c.arrow) return { segs, tips: [], marks: [] };
+  const a = segs[0], b = segs[last], ends = { p0: a.p0, p3: b.p3, p1: !same(a.p1, a.p0) ? a.p1 : !same(a.p2, a.p0) ? a.p2 : a.p3, p2: !same(b.p2, b.p3) ? b.p2 : !same(b.p1, b.p3) ? b.p1 : b.p0 };
+  const q = cutEnds(c, ends);
+  const atStart = c.arrow !== "->";                        // there TikZ takes the other handle for a missing one
+  segs[0] = { ...a, p0: q.line.p0, p1: atStart && same(a.p1, a.p0) ? a.p2 : a.p1 };
+  segs[last] = { ...segs[last], p3: q.line.p3 };
+  return { segs, tips: q.tips, marks: q.marks };
+}
+const curvePathOf = (c, segs) => c.closed ? pathOfSegments(segs.slice(1).concat(segs[0])) + "Z" : pathOfSegments(segs);      // TikZ starts a ring at its second point
+const pathOfSegments = segs => "M" + X(segs[0].p0.x) + " " + Y(segs[0].p0.y)
+  + segs.map(s => " C" + [s.p1, s.p2, s.p3].map(p => X(p.x) + " " + Y(p.y)).join(" ")).join("");
+const shiftCurve = (c, dx, dy) => { c.points = c.points.map(([x, y]) => [clampXY(x + dx), clampXY(y + dy)]); return c; };
+function edgeGeometry(e, a, b) {
+  const c = edgeCurve(a, b, e.bend), lw = lineWidthPt(e), { line, tips, marks } = cutEnds(e, c);
   const place = (text, side) => {                                      // `auto`: \tikz@auto@anchor
     const t = (e.pos || 50) / 100, [tx, ty] = tangent(c, t).map(v => v * side), m = curvePoint(c, t), L = layoutLabel(text);
     const hw = (L.w / 2 + INNER_SEP + lw / 2) * PT, hh = ((L.h + L.d) / 2 + INNER_SEP + lw / 2) * PT;
@@ -1371,6 +1474,9 @@ const clone = v => JSON.parse(JSON.stringify(v));
 
 let scene = { version: 1, nodes: [], edges: [] };       // the only document state, always valid
 let undoStack = [], redoStack = [], lastCommit = { tag: null, time: 0 };
+const parts = s => ({ nodes: s.nodes, edges: s.edges, ...(s.curves ? { curves: s.curves } : {}) });      // all but the version
+const anything = s => s.nodes.length > 0 || !!s.curves;
+let selCurves = new Set();                              // curve indices
 let selNodes = new Set(), selEdges = new Set();         // node ids, edge indices
 let tool = "select", locked = false, snap = true, pendingFrom = null;   // locked: the tool stays on after a shape
 const view = { z: 1, x: 0, y: 0 };                      // screen px = (x, y) + z * world px
@@ -1405,10 +1511,17 @@ function tidyEdge(e) {
   if (e.double || !/</.test(e.arrow)) delete e.starttip;
   if (e.double || !/>/.test(e.arrow)) delete e.endtip;
 }
+function tidyCurve(c) {
+  if (!c.draw) for (const f of ["width", "dashed", "dash", "arrow"]) delete c[f];
+  if (c.closed) delete c.arrow;
+  tidyEdge(c);
+}
 function commit(change, tag) {
   const before = JSON.stringify(scene), next = JSON.parse(before);
   change(next);
   next.edges.forEach(tidyEdge);
+  (next.curves || []).forEach(tidyCurve);
+  if (next.curves && !next.curves.length) delete next.curves;
   const problem = problemOf(next);
   if (problem) return problem;
   if (JSON.stringify(next) === before) return null;
@@ -1439,7 +1552,8 @@ function timeTravel(from, to) {
 const undo = () => timeTravel(undoStack, redoStack);
 const redo = () => timeTravel(redoStack, undoStack);
 
-function select(nodes, edges) {
+function select(nodes, edges, curves) {
+  selCurves = new Set(curves || []);
   selNodes = new Set(nodes || []);
   selEdges = new Set(edges || []);
   render();
@@ -1510,6 +1624,15 @@ function outline(n, grow, attrs, parent) {
 const px = v => f3(v / view.z);        // a length that stays v screen px at any zoom
 const stroke = o => f3(Math.max(lineWidthPt(o) * PT * PX, 0.5 / view.z));   // hairlines stay visible
 
+function dashOf(e) {
+  const w = lineWidthPt(e), dash = e.dashed ? [3, 3] : { "densely dashed": [3, 2], dotted: [w, 2], "densely dotted": [w, 1], dashdotted: [3, 2, w, 2] }[e.dash];
+  return dash ? dash.map(v => f3(v * PT * PX)).join(" ") : null;
+}
+function drawTips(q, color, g) {
+  for (const m of q.marks) el("path", { class: "tip", d: m.d, transform: "translate(" + X(m.at.x) + " " + Y(m.at.y) + ") rotate(" + f3(m.angle) + ")",
+    fill: m.fill || color, stroke: color, "stroke-width": f3(m.width * PT * PX), "stroke-linecap": m.cap, "stroke-linejoin": m.join, "stroke-miterlimit": m.join === "miter" ? 10 : null }, g);
+  for (const tip of q.tips) el("polygon", { class: "tip", points: tip.map(p => X(p.x) + "," + Y(p.y)).join(" "), fill: color }, g);
+}
 function renderCanvas() {
   const active = document.activeElement, focusKey = active && canvas.contains(active) ? active.getAttribute("data-key") : null;
   canvas.replaceChildren();
@@ -1526,6 +1649,15 @@ function renderCanvas() {
   el("line", { y1: view.y, y2: view.y, x1: 0, x2: "100%", ...axis }, canvas);
 
   const world = el("g", { id: "world", transform: tf }, canvas);
+  (scene.curves || []).forEach((c, k) => {
+    const g = el("g", { class: "curve", "data-curve": k, "data-key": "c:" + k, tabindex: 0, role: "button", "aria-pressed": selCurves.has(k), "aria-label": "curve " + (k + 1) }, world);
+    const full = curvePathOf(c, curveSegments(c)), q = curveGeometry(c), color = c.draw || "none";
+    el("path", { d: full, class: "focus", "stroke-width": px(9) }, g);
+    if (selCurves.has(k)) el("path", { d: full, class: "halo", "stroke-width": px(6) }, g);
+    el("path", { d: curvePathOf(c, q.segs), class: "line", fill: c.fill || "none", stroke: color, "stroke-width": stroke(c), "stroke-dasharray": dashOf(c) }, g);
+    drawTips(q, color, g);
+    el("path", { d: full, fill: "none", stroke: "transparent", "stroke-width": px(14) }, g);
+  });
   for (const n of scene.nodes) {
     const picked = selNodes.has(n.id);
     const g = el("g", { class: "node", "data-node": n.id, "data-key": "n:" + n.id, tabindex: 0, role: "button",
@@ -1546,20 +1678,18 @@ function renderCanvas() {
     el("path", { d: full, class: "focus", "stroke-width": px(9) }, g);
     if (selEdges.has(k)) el("path", { d: full, class: "halo", "stroke-width": px(6) }, g);
     el("path", { d: full, fill: "none", stroke: "transparent", "stroke-width": px(14) }, g);
-    const w = lineWidthPt(e), dash = e.dashed ? [3, 3] : { "densely dashed": [3, 2], dotted: [w, 2], "densely dotted": [w, 1], dashdotted: [3, 2, w, 2] }[e.dash];
+    const w = lineWidthPt(e);
     el("path", { d: pathOf(q.line), class: "line", fill: "none", stroke: color, "stroke-width": e.double ? f3((2 * w + DOUBLE_GAP) * PT * PX) : stroke(e),
-      "data-w": e.double ? 2 * w + DOUBLE_GAP : null, "stroke-dasharray": dash ? dash.map(v => f3(v * PT * PX)).join(" ") : null, "stroke-linecap": roundEnds(e, points) ? "round" : null }, g);
+      "data-w": e.double ? 2 * w + DOUBLE_GAP : null, "stroke-dasharray": dashOf(e), "stroke-linecap": roundEnds(e, points) ? "round" : null }, g);
     if (e.double) el("path", { d: pathOf(q.line), class: "line", fill: "none", stroke: "#FFFFFF", "stroke-width": f3(DOUBLE_GAP * PT * PX), "data-w": DOUBLE_GAP }, g);
-    for (const m of q.marks) el("path", { class: "tip", d: m.d, transform: "translate(" + X(m.at.x) + " " + Y(m.at.y) + ") rotate(" + f3(m.angle) + ")",
-      fill: m.fill || color, stroke: color, "stroke-width": f3(m.width * PT * PX), "stroke-linecap": m.cap, "stroke-linejoin": m.join, "stroke-miterlimit": m.join === "miter" ? 10 : null }, g);
-    for (const tip of q.tips) el("polygon", { class: "tip", points: tip.map(p => X(p.x) + "," + Y(p.y)).join(" "), fill: color }, g);
+    drawTips(q, color, g);
     for (const l of [q.label, q.label2]) if (l) {
       el("rect", { x: X(l.x - l.hw), y: Y(l.y + l.hh), width: X(2 * l.hw), height: X(2 * l.hh), fill: "transparent" }, g);
       drawLabel(l.box, l.x, l.y, "#000000", g);
     }
   });
   renderOverlay(world);
-  $("empty").hidden = scene.nodes.length > 0 || !!gesture;
+  $("empty").hidden = anything(scene) || !!gesture;
   showHint();
   $("zreset").textContent = Math.round(view.z * 100) + " %";
   if (focusKey) {
@@ -1591,6 +1721,11 @@ function renderOverlay(world) {
     dot("from", q.curve.p0, "handle end", 5);
     dot("to", q.curve.p3, "handle end", 5);
   }
+  if (handles && selCurves.size === 1 && !selNodes.size && !selEdges.size) {
+    const c = scene.curves[[...selCurves][0]], dot = (name, p, cls, r) => el("circle", { class: cls, "data-handle": name, cx: X(p.x), cy: Y(p.y), r: px(r), "stroke-width": px(1.5) }, g);
+    if (c.points.length < CURVE_POINTS) curveSegments(c).forEach((s, i) => dot("m:" + i, curvePoint(s, 0.5), "handle add", 3.5));
+    c.points.forEach(([x, y], i) => dot("v:" + i, { x, y }, "handle end", 5));
+  }
   for (const l of overlay.guides || []) el("line", { class: "guide", x1: X(l[0]), y1: Y(l[1]), x2: X(l[2]), y2: Y(l[3]), "stroke-width": px(1) }, g);
   const target = overlay.target && nodeById(overlay.target);
   if (target) outline(target, 1, { class: "target", "stroke-width": px(2) }, g);
@@ -1606,6 +1741,7 @@ function renderOverlay(world) {
 function render() {
   selNodes = new Set([...selNodes].filter(id => nodeById(id)));
   selEdges = new Set([...selEdges].filter(k => k < scene.edges.length));
+  selCurves = new Set([...selCurves].filter(k => k < (scene.curves || []).length));
   if (pendingFrom && !isObject(pendingFrom) && !nodeById(pendingFrom)) pendingFrom = null;
   renderCanvas();
   showClashes();
@@ -1614,7 +1750,7 @@ function render() {
   $("undo").disabled = !undoStack.length;
   $("redo").disabled = !redoStack.length;
   showFile();
-  $("save").disabled = $("new").disabled = !scene.nodes.length;
+  $("save").disabled = $("new").disabled = !anything(scene);
   if (!gesture) { autosave(); schedulePreview(); }
 }
 
@@ -1635,6 +1771,7 @@ function sceneBox() {
   const xs = [], ys = [];
   const add = (x, y, w, h) => { xs.push(x - w, x + w); ys.push(y - h, y + h); };
   for (const n of scene.nodes) { const { hw, hh } = halfSize(n); add(n.x, n.y, hw, hh); }
+  for (const c of scene.curves || []) for (const s of curveSegments(c)) for (const t of [0, 0.25, 0.5, 0.75, 1]) { const p = curvePoint(s, t); add(p.x, p.y, 0, 0); }
   for (const e of scene.edges) {
     const q = edgeGeometry(e, nodeById(e.from), nodeById(e.to));
     add(q.mid.x, q.mid.y, 0, 0);
@@ -1828,7 +1965,8 @@ canvas.addEventListener("pointerdown", ev => {
   const p = toMm(ev), handle = ev.target.closest("[data-handle]"), step = stepOf(ev);
   if (handle) {
     const name = handle.getAttribute("data-handle");
-    if (name === "bend") startGesture({ type: "bend", edge: [...selEdges][0] }, ev);
+    if (/^[mv]:/.test(name)) startGesture({ type: "vertex", curve: [...selCurves][0], at: Number(name.slice(2)), add: name[0] === "m" }, ev);
+    else if (name === "bend") startGesture({ type: "bend", edge: [...selEdges][0] }, ev);
     else if (name === "from" || name === "to") startGesture({ type: "end", edge: [...selEdges][0], end: name }, ev);
     else startGesture({ type: "resize", id: [...selNodes][0], handle: name }, ev);
     return;
@@ -1842,6 +1980,13 @@ canvas.addEventListener("pointerdown", ev => {
     startGesture({ type: "create", start: at, cur: at }, ev);
     return;
   }
+  const onCurve = !hitNode(p, null, true) && ev.target.closest("[data-curve]");
+  if (onCurve) {
+    const k = Number(onCurve.getAttribute("data-curve")), was = selCurves.has(k);
+    startGesture({ type: "movecurve", start: p }, ev);
+    if (ev.shiftKey) select(selNodes, selEdges, [...selCurves, k]); else if (!was) select([], [], [k]);
+    return;
+  }
   const hit = ev.target.closest("[data-node],[data-edge]");
   const under = !hit ? hitNode(p, null, true) : hit.getAttribute("data-node") || (ev.target.tagName === "path" && nodeUnderEdge(p, scene.edges[hit.getAttribute("data-edge")]));
   const k = hit && hit.getAttribute("data-edge"), text = k !== null && tool === "select" && !ev.shiftKey && labelUnder(p, k);
@@ -1851,14 +1996,14 @@ canvas.addEventListener("pointerdown", ev => {
   } else if (under) {
     const id = under, was = selNodes.has(id);
     startGesture({ type: "move", id, start: p, toggle: ev.shiftKey && was, narrow: !ev.shiftKey && was }, ev);
-    if (ev.shiftKey) select([...selNodes, id], selEdges);
+    if (ev.shiftKey) select([...selNodes, id], selEdges, selCurves);
     else if (!was) select([id]);
   } else if (hit) {
     const k = Number(hit.getAttribute("data-edge")), next = new Set(ev.shiftKey ? selEdges : []);
     if (ev.shiftKey && next.has(k)) next.delete(k); else next.add(k);
     select(ev.shiftKey ? selNodes : [], next);
   } else {
-    startGesture({ type: "marquee", start: p, keepN: ev.shiftKey ? [...selNodes] : [], keepE: ev.shiftKey ? [...selEdges] : [] }, ev);
+    startGesture({ type: "marquee", start: p, keepN: ev.shiftKey ? [...selNodes] : [], keepE: ev.shiftKey ? [...selEdges] : [], keepC: ev.shiftKey ? [...selCurves] : [] }, ev);
   }
 });
 
@@ -1891,7 +2036,7 @@ canvas.addEventListener("pointermove", ev => {
       g.cur = { x: g.start.x + (g.cur.x < g.start.x ? -m : m), y: g.start.y + (g.cur.y < g.start.y ? -m : m) };
     }
     if (tool === "dot") { readout("(" + mmToCm(g.cur.x) + ", " + mmToCm(g.cur.y) + ")", g.cur.x, g.cur.y); return; }
-    overlay = { box: [g.start, g.cur], round: tool === "circle" || tool === "ellipse", diamond: tool === "diamond", corners: tool === "rounded" };
+    overlay = { box: [g.start, g.cur], round: tool === "circle" || tool === "ellipse" || tool === "curve", diamond: tool === "diamond", corners: tool === "rounded" };
     renderCanvas();
     readout(mmToCm(Math.abs(g.cur.x - g.start.x)) + " × " + mmToCm(Math.abs(g.cur.y - g.start.y)) + " cm", (g.start.x + g.cur.x) / 2, Math.max(g.start.y, g.cur.y));
   } else if (g.type === "resize") resizeNode(g, p, step);
@@ -1899,6 +2044,16 @@ canvas.addEventListener("pointermove", ev => {
     live(s => setOrDrop(s.edges[g.edge], "bend", nearestBend(s, s.edges[g.edge], p, step)));
     const e = scene.edges[g.edge], m = edgeGeometry(e, nodeById(e.from), nodeById(e.to)).mid;
     readout(e.bend ? "bend " + (e.bend > 0 ? "left " : "right ") + Math.abs(e.bend) + "°" : "straight", m.x, m.y);
+  } else if (g.type === "vertex") {
+    const q = placeAt(p, step);
+    live(s => {
+      const P = s.curves[g.curve].points;
+      if (g.add) P.splice(g.at + 1, 0, [q.x, q.y]); else P[g.at] = [q.x, q.y];
+    });
+    readout("(" + mmToCm(q.x) + ", " + mmToCm(q.y) + ")", q.x, q.y);
+  } else if (g.type === "movecurve") {
+    const dx = snapTo(p.x - g.start.x, step), dy = snapTo(p.y - g.start.y, step);
+    live(s => { pickedCurves(s).forEach(c => shiftCurve(c, dx, dy)); picked(s).forEach(n => { n.x = clampXY(n.x + dx); n.y = clampXY(n.y + dy); }); });
   } else if (g.type === "label") {
     live(s => slideLabel(s, s.edges[g.edge], { x: p.x + g.dx, y: p.y + g.dy }, step, g.second));
     const e = scene.edges[g.edge], l = edgeGeometry(e, nodeById(e.from), nodeById(e.to)).label;
@@ -1923,6 +2078,7 @@ canvas.addEventListener("pointermove", ev => {
     overlay = { box: [g.start, p] };
     const x0 = Math.min(g.start.x, p.x), x1 = Math.max(g.start.x, p.x), y0 = Math.min(g.start.y, p.y), y1 = Math.max(g.start.y, p.y);
     const inside = q => q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1;
+    selCurves = new Set([...g.keepC, ...(scene.curves || []).map((c, k) => k).filter(k => scene.curves[k].points.every(([x, y]) => inside({ x, y })))]);
     selNodes = new Set([...g.keepN, ...scene.nodes.filter(inside).map(n => n.id)]);
     selEdges = new Set([...g.keepE, ...scene.edges.map((e, k) => k).filter(k => {
       const e = scene.edges[k];
@@ -1963,10 +2119,11 @@ function finishPointer(ev) {
   }
   if (g.type === "move" && !g.moved) {
     if (g.toggle) selNodes.delete(g.id);
-    else if (g.narrow) { selNodes = new Set([g.id]); selEdges = new Set(); }
+    else if (g.narrow) { selNodes = new Set([g.id]); selEdges = new Set(); selCurves = new Set(); }
   }
   if (g.type === "label" && g.moved) learn("edgepos");
-  if (g.type === "marquee" && !g.moved) { selNodes = new Set(g.keepN); selEdges = new Set(g.keepE); }
+  if (g.type === "vertex" && g.moved) learn("curve");
+  if (g.type === "marquee" && !g.moved) { selNodes = new Set(g.keepN); selEdges = new Set(g.keepE); selCurves = new Set(g.keepC); }
   endGesture();
 }
 canvas.addEventListener("pointerup", finishPointer);
@@ -1980,7 +2137,15 @@ canvas.addEventListener("pointerup", ev => {
   const twice = near(lastTap) && ev.timeStamp - lastTap.time < 450;
   lastTap = twice ? { time: 0, x: 0, y: 0 } : { time: ev.timeStamp, x: ev.clientX, y: ev.clientY };
   if (twice && tool === "select" && selNodes.size + selEdges.size === 1) openInline();
+  if (twice && tool === "select" && selCurves.size === 1 && !selNodes.size && !selEdges.size) dropVertex(toMm(ev));
 });
+function dropVertex(p) {
+  const k = [...selCurves][0], c = scene.curves[k], tol = 8 / (PX * view.z);
+  const i = c.points.findIndex(([x, y]) => Math.hypot(x - p.x, y - p.y) <= tol);
+  if (i < 0) return;
+  if (c.points.length <= (c.closed ? 3 : 2)) return toast("A curve needs these points.");
+  commitOrToast(s => s.curves[k].points.splice(i, 1));
+}
 canvas.addEventListener("pointercancel", finishPointer);
 canvas.addEventListener("wheel", ev => {
   ev.preventDefault();
@@ -2015,7 +2180,7 @@ function moveNodes(g, p, ev) {
   overlay = {};
   const now = { ...me, x: me.x + d.x, y: me.y + d.y };
   overlay.guides = guidesFor(now, still);
-  live(s => s.nodes.forEach(n => { if (selNodes.has(n.id)) { n.x += d.x; n.y += d.y; } }));
+  live(s => s.nodes.forEach(n => { if (selNodes.has(n.id)) { n.x += d.x; n.y += d.y; } }) || pickedCurves(s).forEach(c => shiftCurve(c, d.x, d.y)));
   const shown = nodeById(g.id);
   readout("(" + mmToCm(shown.x) + ", " + mmToCm(shown.y) + ")", shown.x, shown.y + halfSize(shown).hh);
 }
@@ -2068,6 +2233,15 @@ function createNode(g) {
     return;
   }
   const click = !g.moved || (Math.abs(g.cur.x - g.start.x) < 2 && Math.abs(g.cur.y - g.start.y) < 2);
+  if (tool === "curve") {
+    let w = Math.abs(g.cur.x - g.start.x) / 2, h = Math.abs(g.cur.y - g.start.y) / 2, x = (g.start.x + g.cur.x) / 2, y = (g.start.y + g.cur.y) / 2;
+    if (click) [x, y, w, h] = [g.start.x, g.start.y, 20, 20];
+    const points = Array.from({ length: 6 }, (_, i) => [Math.round(x + w * Math.cos(i * Math.PI / 3)), Math.round(y + h * Math.sin(i * Math.PI / 3))].map(v => clampXY(v) || 0));
+    if (!locked) setTool("select");
+    if (commitOrToast(s => { s.curves = (s.curves || []).concat({ points, closed: true, draw: NAVY }); })) select([], [], [scene.curves.length - 1]); else render();
+    learn("shape");
+    return;
+  }
   const shape = tool === "text" || tool === "rounded" ? "rectangle" : tool, [id] = freshIds(scene, 1);
   const n = { id, shape, x: g.start.x, y: g.start.y };
   if (tool === "text") n.label = "text"; else n.draw = NAVY;
@@ -2160,7 +2334,8 @@ function hintNow() {                          // [what it teaches, text]; null t
   if (selEdges.size === 1 && !selNodes.size) return ["edgelabel", "Double-click to label the arrow, pull its dot to bend it"];
   if (selNodes.size === 1 && !selEdges.size && nodeById([...selNodes][0]).shape === "point") return ["point", "Drag the point: its lines follow"];
   if (selNodes.size === 1 && !selEdges.size) return ["label", nodeById([...selNodes][0]).label ? "Double-click to change the text" : "Double-click to write in it"];
-  if (scene.nodes.length && !selNodes.size && !selEdges.size) return ["label", "Double-click a shape to write in it"];
+  if (selCurves.size === 1 && !selNodes.size && !selEdges.size) return ["curve", "Pull a dot; pull a small dot to add one; double-click a dot to remove it"];
+  if (scene.nodes.length && !selNodes.size && !selEdges.size && !selCurves.size) return ["label", "Double-click a shape to write in it"];
   return null;
 }
 function showHint() {
@@ -2234,25 +2409,28 @@ function dropUnused(s, before) {
 }
 const picked = s => s.nodes.filter(n => selNodes.has(n.id));
 function removeSelection() {
-  if (!selNodes.size && !selEdges.size) return;
-  const gone = selNodes, edges = selEdges;
-  selNodes = new Set(); selEdges = new Set();
+  if (!selNodes.size && !selEdges.size && !selCurves.size) return;
+  const gone = selNodes, edges = selEdges, curves = selCurves;
+  selNodes = new Set(); selEdges = new Set(); selCurves = new Set();
   commitOrToast(s => {
     s.edges = s.edges.filter((e, k) => !edges.has(k) && !gone.has(e.from) && !gone.has(e.to));
     s.nodes = s.nodes.filter(n => !gone.has(n.id));
     dropUnused(s, scene);
+    if (s.curves) s.curves = s.curves.filter((c, k) => !curves.has(k));
   });
 }
-const fragment = () => ({ nodes: clone(picked(scene)), edges: clone(scene.edges.filter(e => selNodes.has(e.from) && selNodes.has(e.to))) });
+const fragment = () => clone({ nodes: picked(scene), edges: scene.edges.filter(e => selNodes.has(e.from) && selNodes.has(e.to)), ...(selCurves.size ? { curves: pickedCurves(scene) } : {}) });
+const pickedCurves = s => (s.curves || []).filter((c, k) => selCurves.has(k));
 function insert(part, shift) {
-  if (!part.nodes.length) return;
+  if (!anything(part)) return;
   const ids = freshIds(scene, part.nodes.length), rename = new Map(part.nodes.map((n, k) => [n.id, ids[k]]));
   const first = scene.edges.length;
   const ok = commitOrToast(s => {
     for (const n of part.nodes) s.nodes.push({ ...n, id: rename.get(n.id), x: clampXY(n.x + shift), y: clampXY(n.y - shift) });
+    if (part.curves) s.curves = (s.curves || []).concat(clone(part.curves).map(c => shiftCurve(c, shift, -shift)));
     for (const e of part.edges) s.edges.push({ ...e, from: rename.get(e.from), to: rename.get(e.to) });
   });
-  if (ok) select(ids, part.edges.map((e, k) => first + k));
+  if (ok) select(ids, part.edges.map((e, k) => first + k), (part.curves || []).map((c, k) => (scene.curves.length - part.curves.length) + k));
 }
 function align(axis, side) {                                // side: -1 low edge, 0 centre, 1 high edge
   const half = axis === "x" ? "hw" : "hh";
@@ -2274,7 +2452,7 @@ function distribute(axis) {                                 // equal gaps, outer
   });
 }
 function nudge(dx, dy, tag) {
-  commitOrToast(s => picked(s).forEach(n => { n.x += dx; n.y += dy; }), tag);
+  commitOrToast(s => { picked(s).forEach(n => { n.x += dx; n.y += dy; }); pickedCurves(s).forEach(c => shiftCurve(c, dx, dy)); }, tag);
 }
 function reorder(front) {
   commitOrToast(s => {
@@ -2399,7 +2577,7 @@ function tipField(caption, mirrored, o) {
     return h("button", { type: "button", title: name, "aria-label": name, onclick: () => { const p = o.set(v); if (p) toast(p); } }, s);
   });
   const root = field(caption, [h("div", { class: "seg tips", role: "group", "aria-label": caption }, ...buttons)], { ...o, wide: true });
-  fields.push(() => buttons.forEach((b, k) => b.setAttribute("aria-pressed", TIP_NAMES_SHOWN[k][0] === o.get())));
+  fields.push(() => buttons.forEach((b, k) => { b.setAttribute("aria-pressed", TIP_NAMES_SHOWN[k][0] === o.get()); b.disabled = !!(o.disabled && o.disabled()); }));
   return root;
 }
 function checkField(caption, text, o) {
@@ -2440,8 +2618,8 @@ function labelHint(label) {
   return "";
 }
 function renderInspector() {
-  const kind = selNodes.size + ":" + selEdges.size, one = selNodes.size + selEdges.size === 1;
-  const key = one ? (selNodes.size ? "n" + [...selNodes][0] : "e" + [...selEdges][0]) : kind + ":" + [...selNodes].join() + "|" + [...selEdges].join();
+  const kind = selNodes.size + ":" + selEdges.size + ":" + [...selCurves].join(), one = selNodes.size + selEdges.size === 1;
+  const key = one ? (selNodes.size ? "n" + [...selNodes][0] : "e" + [...selEdges][0]) + "/" + [...selCurves].join() : kind + ":" + [...selNodes].join() + "|" + [...selEdges].join();
   if (key !== inspectorKey) {
     inspectorKey = key;
     fields = [];
@@ -2453,6 +2631,13 @@ function buildInspector() {
   const box = $("inspector"), nodes = selNodes.size, edges = selEdges.size;
   box.replaceChildren();
   box.scrollTop = 0;
+  if (selCurves.size && !nodes && !edges) {
+    const ks = [...selCurves], grid = h("div", { class: "grid" });
+    box.append(h("h2", {}, ks.length > 1 ? ks.length + " curves" : "Curve"));
+    curveFields(grid, ks);
+    box.append(grid, h("div", { class: "actions" }, action("Duplicate", () => insert(fragment(), 5)), action("Delete", removeSelection, "danger")));
+    return;
+  }
   if (!nodes && !edges) {
     const k = t => h("kbd", {}, t);
     box.append(h("h2", {}, "Nothing selected"),
@@ -2490,7 +2675,7 @@ function buildInspector() {
 }
 /* get/set for one field of all selected objects; the first one is shown */
 function binder(kind, keys) {
-  const find = (s, k) => kind === "node" ? nodeById(k, s) : s.edges[k];
+  const find = (s, k) => kind === "node" ? nodeById(k, s) : kind === "curve" ? s.curves[k] : s.edges[k];
   const first = () => find(scene, keys[0]) || {};
   return {
     first,
@@ -2538,6 +2723,23 @@ function nodeFields(grid, ids, single) {
   grid.append(selectField("Diamond", slim.map(v => [String(v), v / 10 + " : 1"]), { get: () => String(b.get("aspect") || (b.get("shape") === "diamond" ? 10 : WIDE)), disabled: () => b.get("shape") !== "diamond",
     set: v => b.change(n => { if (n.shape === "diamond") setOrDrop(n, "aspect", v === "10" ? 0 : Number(v)); }) }));
 }
+function curveFields(grid, ks) {
+  const b = binder("curve", ks);
+  grid.append(checkField("Closed", "joined to a ring", { get: () => !!b.get("closed"), set: v => b.change(c => { if (v && c.points.length > 2) c.closed = true; else delete c.closed; }) }));
+  const range = h("input", { type: "range", min: TENSION[0], max: TENSION[1], step: 1, "aria-label": "Roundness", oninput: () => { b.change(c => { if (Number(range.value) === 7) delete c.tension; else c.tension = Number(range.value); }, "tension"); } });
+  const root = field("Roundness", [range], { wide: true });
+  fields.push(() => { range.value = has(b.first(), "tension") ? b.first().tension : 7; });
+  grid.append(root);
+  grid.append(colourField("Line", { optional: true, start: NAVY, get: () => b.get("draw"), set: (v, tag) => b.change(c => { if (v) c.draw = v; else { delete c.draw; if (!c.fill) c.fill = "#E8EDF4"; } }, tag) }));
+  grid.append(selectField("Width", WIDTH_OPTIONS, { get: () => b.get("width") || "", disabled: () => !b.get("draw"), set: v => b.change(c => { if (c.draw) setOrDrop(c, "width", v); }) }));
+  grid.append(colourField("Fill", { optional: true, start: "#E8EDF4", get: () => b.get("fill"), set: (v, tag) => b.change(c => { if (v) c.fill = v; else { delete c.fill; if (!c.draw) c.draw = NAVY; } }, tag) }));
+  grid.append(selectField("Style", LINE_STYLES.filter(([v]) => v !== "double"), { get: () => b.get("dashed") ? "dashed" : b.get("dash") || "", disabled: () => !b.get("draw"), set: v => b.change(c => {
+    delete c.dashed; delete c.dash;
+    if (!c.draw) return;
+    if (v === "dashed") c.dashed = true; else if (v) c.dash = v;
+  }) }));
+  tipFields(grid, b);
+}
 function edgeFields(grid, ks, single) {
   const b = binder("edge", ks);
   if (single) {
@@ -2579,9 +2781,12 @@ function edgeFields(grid, ks, single) {
     delete e.dashed; delete e.dash; delete e.double;
     if (v === "dashed" || v === "double") e[v] = true; else if (v) e.dash = v;
   }) }));
+  tipFields(grid, b);
+}
+function tipFields(grid, b) {
   for (const [end, sign, f] of [["Start tip", "<", "starttip"], ["End tip", ">", "endtip"]]) {
     const has1 = () => (b.get("arrow") || "").includes(sign);
-    grid.append(tipField(end, end === "Start tip", { get: () => !has1() ? "none" : b.get("double") ? "implies" : b.get(f) || "", set: v => b.change(e => {
+    grid.append(tipField(end, end === "Start tip", { disabled: () => !!b.get("closed"), get: () => !has1() ? "none" : b.get("double") ? "implies" : b.get(f) || "", set: v => b.change(e => {
       const ends = new Set((e.arrow || "").replace("-", ""));
       if (v === "none") ends.delete(sign); else ends.add(sign);
       setOrDrop(e, "arrow", ends.size ? (ends.has("<") ? "<" : "") + "-" + (ends.has(">") ? ">" : "") : "");
@@ -2609,15 +2814,16 @@ function renderCode() {
 }
 let codeTouched = false, commentsTold = false;
 function objectLines(text) {                  // line -> what it draws
-  let n = 0, e = 0;
+  let n = 0, e = 0, c = 0;
   return text.split("\n").map(l => {
     const s = strip(l);
-    if (s.startsWith("\\node")) return { node: n++ };
+    if (s.startsWith("\\node") || s.startsWith("\\coordinate")) return { node: n++ };
+    if (/^\\(draw|fill)(\[.*\])? plot/.test(s)) return { curve: c++ };
     if (s.startsWith("\\draw")) return { edge: e++ };
     return null;
   });
 }
-const isLinePicked = o => !!o && (o.node !== undefined ? !!scene.nodes[o.node] && selNodes.has(scene.nodes[o.node].id) : selEdges.has(o.edge));
+const isLinePicked = o => !!o && (o.node !== undefined ? !!scene.nodes[o.node] && selNodes.has(scene.nodes[o.node].id) : o.curve !== undefined ? selCurves.has(o.curve) : selEdges.has(o.edge));
 let shownLine = -1;
 function paintCode() {
   const text = code.value, map = draft === null ? objectLines(text) : [];
@@ -2664,7 +2870,7 @@ function flushCode() {
   let next;
   try { next = fromTikz(draft); } catch (err) {
     if (err instanceof SceneError) {
-      const p = err.problems[0], m = /^(node|edge)s\[(\d+)\]/.exec(p);
+      const p = err.problems[0], m = /^(node|edge|curve)s\[(\d+)\]/.exec(p);
       const line = m ? objectLines(draft).findIndex(o => o && o[m[1]] === Number(m[2])) + 1 : 0;
       codeError = { line, text: (line ? "Line " + line + ": " : "") + p.replace(/^\w+\[\d+\][.:]? ?/, "") + ". The canvas stays as it was." };
     } else if (err instanceof NotOurDialect) {
@@ -2720,13 +2926,13 @@ function download(name, type, text) {
 }
 /* One undo step, which also brings back the text of the code panel. */
 function replaceScene(next, keepText) {
-  const fresh = { version: VERSION, nodes: clone(next.nodes), edges: clone(next.edges) }, problem = problemOf(fresh);
+  const fresh = { version: VERSION, ...clone(parts(next)) }, problem = problemOf(fresh);
   if (problem) return problem;
   settle();
   const before = JSON.stringify(scene), text = keepText || draft === null ? undefined : draft;
   if (JSON.stringify(fresh) !== before || text !== undefined) pushUndo(before, text);
   lastCommit = { tag: null, time: 0 };
-  selNodes = new Set(); selEdges = new Set();
+  selNodes = new Set(); selEdges = new Set(); selCurves = new Set();
   scene = fresh;
   if (!keepText) setDraft(null);
   render();
@@ -2811,12 +3017,12 @@ function copyForPicture(from, parent) {
 }
 function picture() {                                       // { svg, w, h }, sizes in canvas px at zoom 1; null: nothing drawn
   const svg = el("svg", {}), box = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const from of canvas.querySelectorAll(".node > .shape, .edge > .line, .edge > .tip, .node > .lbl, .edge > .lbl")) {
+  for (const from of canvas.querySelectorAll(".curve > .line, .curve > .tip, .node > .shape, .edge > .line, .edge > .tip, .node > .lbl, .edge > .lbl")) {
     const to = copyForPicture(from, svg), group = from.parentNode, b = from.getBBox();
     if (!to) continue;
     let half = 0;
     if (from.matches(".shape, .line")) {                   // the canvas thickens hairlines when zoomed out
-      const o = group.hasAttribute("data-node") ? nodeById(group.getAttribute("data-node")) : scene.edges[group.getAttribute("data-edge")];
+      const o = group.hasAttribute("data-curve") ? scene.curves[group.getAttribute("data-curve")] : group.hasAttribute("data-node") ? nodeById(group.getAttribute("data-node")) : scene.edges[group.getAttribute("data-edge")];
       const width = (Number(from.getAttribute("data-w")) || lineWidthPt(o)) * PT * PX;
       to.setAttribute("stroke-width", f3(width));
       if (to.getAttribute("stroke") !== "none") half = width / 2;
@@ -2869,9 +3075,9 @@ $("exportmenu").addEventListener("toggle", ev => {
 
 /* --- one .tex file on disk (server started with --file) --- */
 let figure = null, loadingFile = false, saving = false;    // figure: { name, base, clean }
-const sceneText = () => JSON.stringify({ nodes: scene.nodes, edges: scene.edges });
+const sceneText = () => JSON.stringify(parts(scene));
 /* Drawing over text that was not imported yet is unsaved work too. */
-const unsaved = () => !!figure && (draft === null ? sceneText() !== figure.clean : draft !== figure.text || scene.nodes.length > 0);
+const unsaved = () => !!figure && (draft === null ? sceneText() !== figure.clean : draft !== figure.text || anything(scene));
 function showFile() {
   if (!figure) return;
   const u = unsaved();
@@ -2880,7 +3086,7 @@ function showFile() {
   $("save").title = "Write the picture back into " + figure.path + " (Ctrl+S)";
 }
 function useFile(f) {                            // make the canvas and the code panel show the file
-  figure = { name: f.name, path: f.path, base: f.base, text: f.text, clean: f.scene ? JSON.stringify({ nodes: f.scene.nodes, edges: f.scene.edges }) : null };
+  figure = { name: f.name, path: f.path, base: f.base, text: f.text, clean: f.scene ? JSON.stringify(parts(f.scene)) : null };
   if (f.scene) { const p = replaceScene(f.scene); if (p) toast(p); return; }
   replaceScene({ nodes: [], edges: [] });
   setDraft(f.text);
@@ -2899,10 +3105,10 @@ async function openFile() {
     useFile(f);
     if (!work || kept.base === f.base) undoStack.length = 0;        // nothing before the file
     if (work && kept.base === f.base) {
-      if (typeof kept.draft !== "string" || kept.scene.nodes.length) replaceScene(kept.scene);
+      if (typeof kept.draft !== "string" || anything(kept.scene)) replaceScene(kept.scene);
       if (typeof kept.draft === "string") { setDraft(kept.draft); flushCode(); }
       if (unsaved()) toast("Your unsaved changes from last time are back.");
-    } else if (work && JSON.stringify({ nodes: kept.scene.nodes, edges: kept.scene.edges }) !== figure.clean && kept.scene.nodes.length)
+    } else if (work && JSON.stringify(parts(kept.scene)) !== figure.clean && anything(kept.scene))
       toast(f.name + " was changed elsewhere, so the file is shown. Undo brings back your last version from here.");
   } finally { loadingFile = false; }
   saved = null;
@@ -2913,7 +3119,7 @@ async function saveFile(overwrite) {
   flushCode();
   if (draft !== null) return toast("The code panel holds text that is not on the canvas yet, so there is nothing to save. Import it first, or show the canvas code.");
   const sent = clone(scene), text = sceneText();
-  if (!sent.nodes.length) return toast("The sheet is empty, so the file was left as it is.");
+  if (!anything(sent)) return toast("The sheet is empty, so the file was left as it is.");
   saving = true;
   try {
     const r = await api("/api/file", { scene: sent, base: figure.base, overwrite: overwrite === true });
@@ -3049,7 +3255,7 @@ async function renderPreview() {
     box.replaceChildren(h("p", {}, "The preview is the picture TeX itself makes. It needs the ", localVersion(), " with its server running."));
     return;
   }
-  if (draft === null && !scene.nodes.length) { previewKey = null; box.replaceChildren(h("p", {}, "Nothing to preview yet.")); return; }
+  if (draft === null && !anything(scene)) { previewKey = null; box.replaceChildren(h("p", {}, "Nothing to preview yet.")); return; }
   const body = draft === null ? { scene, dpi: DPI } : { tikz: draft, dpi: DPI }, key = JSON.stringify(body);
   if (key === previewKey) return;
   previewKey = key;
@@ -3217,7 +3423,7 @@ document.addEventListener("keydown", ev => {
   if (typing(t)) return;
   if (mod) {
     if (key === "d") { ev.preventDefault(); insert(fragment(), 5); }
-    if (key === "a") { ev.preventDefault(); select(scene.nodes.map(n => n.id), scene.edges.map((e, k) => k)); }
+    if (key === "a") { ev.preventDefault(); select(scene.nodes.map(n => n.id), scene.edges.map((e, k) => k), (scene.curves || []).map((c, k) => k)); }
     return;
   }
   const arrows = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, 1], arrowdown: [0, -1] }[key];
@@ -3225,7 +3431,7 @@ document.addEventListener("keydown", ev => {
   if (arrows) {
     if (t.closest("[role=separator],[role=tablist],.preview")) return;
     if (own && own.startsWith("n:") && !selNodes.has(own.slice(2))) select([own.slice(2)]);
-    if (!selNodes.size) return;
+    if (!selNodes.size && !selCurves.size) return;
     ev.preventDefault();
     const d = ev.shiftKey ? 1 : 5;
     nudge(arrows[0] * d, arrows[1] * d, ev.repeat ? "nudge" : null);
@@ -3235,6 +3441,7 @@ document.addEventListener("keydown", ev => {
   } else if (key === "delete" || key === "backspace") { ev.preventDefault(); removeSelection(); }
   else if ((key === "enter" || key === " ") && own) {
     ev.preventDefault();
+    if (own.startsWith("c:")) return select([], [], [Number(own.slice(2))]);
     const node = own.startsWith("n:"), id = node ? own.slice(2) : Number(own.slice(2)), set = node ? selNodes : selEdges;
     if (key === "enter" && set.has(id) && selNodes.size + selEdges.size === 1) openInline();
     else if (ev.shiftKey) { if (set.has(id)) set.delete(id); else set.add(id); render(); }
@@ -3244,7 +3451,7 @@ document.addEventListener("keydown", ev => {
   else if (key === "f") fit();
   else if (key === "g" && selNodes.size === 2 && !selEdges.size) connect(...selNodes);
   else {
-    const to = { v: "select", r: "rectangle", o: "rounded", c: "circle", e: "ellipse", d: "diamond", t: "text", p: "dot", l: "line", g: "edge" }[key];
+    const to = { v: "select", r: "rectangle", o: "rounded", c: "circle", e: "ellipse", d: "diamond", b: "curve", t: "text", p: "dot", l: "line", g: "edge" }[key];
     if (to && !gesture) { setTool(to, ev.shiftKey); renderCanvas(); }
   }
 });
@@ -3253,13 +3460,13 @@ window.addEventListener("blur", () => { spaceDown = false; });
 
 let clip = null, pasted = 0;
 document.addEventListener("copy", ev => {
-  if (typing(ev.target) || !selNodes.size || String(getSelection())) return;
+  if (typing(ev.target) || !selNodes.size && !selCurves.size || String(getSelection())) return;
   clip = fragment(); pasted = 0;
   ev.clipboardData.setData("text/plain", JSON.stringify({ tikzStudio: 1, ...clip }));
   ev.preventDefault();
 });
 document.addEventListener("cut", ev => {
-  if (typing(ev.target) || !selNodes.size) return;
+  if (typing(ev.target) || !selNodes.size && !selCurves.size) return;
   clip = fragment(); pasted = -1;
   ev.clipboardData.setData("text/plain", JSON.stringify({ tikzStudio: 1, ...clip }));
   ev.preventDefault();
@@ -3270,11 +3477,11 @@ document.addEventListener("paste", ev => {
   let part = null;
   try { part = JSON.parse(ev.clipboardData.getData("text/plain")); } catch (err) { /* some other text */ }
   if (!isObject(part) || part.tikzStudio !== 1) return;
-  const { nodes, edges } = part;
-  if (problemOfAny({ version: 1, nodes, edges })) return toast("The clipboard holds no valid part of a figure.");
+  const clean = parts(part);
+  if (problemOfAny({ version: 1, ...clean })) return toast("The clipboard holds no valid part of a figure.");
   ev.preventDefault();
-  if (JSON.stringify({ nodes, edges }) !== JSON.stringify(clip)) { clip = { nodes, edges }; pasted = 0; }
-  insert({ nodes, edges }, 5 * ++pasted);
+  if (JSON.stringify(clean) !== JSON.stringify(clip)) { clip = clean; pasted = 0; }
+  insert(clean, 5 * ++pasted);
 });
 
 const setSide = w => { document.documentElement.style.setProperty("--side", w + "px"); };

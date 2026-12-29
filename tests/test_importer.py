@@ -275,6 +275,7 @@ class LooseTexts(unittest.TestCase):
                 ("closed", r"\draw[thick] (0,0) -- (2,0) -- (1,1) -- cycle;", (3, 3)),
                 ("axes", r"\draw[->] (0,0) -- (3,0) node[right] {$x$};\draw[->] (0,0) -- (0,2) node[above] {$y$};", (3, 2)),     # each arrow leads to its letter
                 ("from a box", r"\node[draw] (a) at (0,0) {A};\draw[->] (a) -- (2,0) -- (2,1);", (3, 2)),
+                ("named on the way", r"\draw (0,0) -- (2,0) coordinate (a) -- (2,1) coordinate[midway] (b);\draw (a) -- (1,1);\draw (b) -- (3,1);", (6, 4)),
                 ("bent", r"\draw (0,0) to[bend left=30] (30:2);", (2, 1)),
                 ("dots", r"\foreach \x/\n in {0/a,1/b} \node[circle,fill,inner sep=0pt,minimum size=2mm] (\n) at (\x,\x) {};\draw (a) -- (b);", (2, 1))):
             with self.subTest(name):
@@ -599,6 +600,7 @@ class Schema(unittest.TestCase):
         from tests import gen
         for seed in range(200):
             s = gen.scene(random.Random(seed))
+            s.pop("curves", None)          # the model is not asked for them
             for n in s["nodes"]:
                 n.pop("pad", None)         # left out on purpose: only TeX can measure these
                 if n["shape"] in ("diamond", "point"):

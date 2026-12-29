@@ -817,10 +817,57 @@ def check_points_and_lines(s):
     s.load({"version": 1, "nodes": [], "edges": []})
 
 
+def check_curves(s):
+    p = s.page
+    s.load({"version": 1, "nodes": [], "edges": []})
+    p.keyboard.press("b")
+    s.drag((-40, 30), (20, -20))
+    c = s.scene()["curves"][0]
+    eq((len(c["points"]), c["closed"], s.js("[...selCurves]")), (6, True, [0]), "a round shape, selected")
+    ok(" plot[smooth cycle, tension=0.7] coordinates {(2,0.5)" in s.code(), "in the code")
+    s.drag((20, 5), (40, 15))
+    eq(s.scene()["curves"][0]["points"][0], [40, 15], "a dot is pulled")
+    mid = s.js("curvePoint(curveSegments(scene.curves[0])[2], 0.5)")
+    s.drag((mid["x"], mid["y"]), (-60, 35))
+    c = s.scene()["curves"][0]
+    eq((len(c["points"]), c["points"][3]), (7, [-60, 35]), "a small dot becomes a new one")
+    x, y = s.at(-60, 35)
+    p.mouse.dblclick(x, y)
+    eq(len(s.scene()["curves"][0]["points"]), 6, "a double click removes it")
+    before = s.scene()["curves"][0]["points"]
+    s.js("commit(s => { s.curves[0].fill = '#E8EDF4'; s.nodes.push({id: 'a', shape: 'rectangle', x: -10, y: 5, draw: '#000000', minw: 10, minh: 10}); })")
+    s.drag((-25, 5), (-15, 10))
+    eq(s.scene()["curves"][0]["points"], [[x + 10, y + 5] for x, y in before], "moved by its area")
+    s.click(-10, 5)
+    eq(s.js("[[...selNodes], [...selCurves]]"), [["a"], []], "the box on it is picked first")
+    p.keyboard.press("Control+a")
+    p.keyboard.press("ArrowRight")
+    eq((s.scene()["curves"][0]["points"][0][0], s.node("a")["x"]), (before[0][0] + 15, -5), "everything moves together")
+    p.keyboard.press("Control+d")
+    eq((len(s.scene()["curves"]), len(s.scene()["nodes"])), (2, 2), "and is duplicated together")
+    p.keyboard.press("Delete")
+    eq((len(s.scene()["curves"]), len(s.scene()["nodes"])), (1, 1), "the copy is deleted")
+    s.js("select([], [], [0])")
+    p.get_by_label("Closed").uncheck()
+    p.get_by_role("group", name="End tip").get_by_role("button", name="Curved").click()
+    ok("\\draw[-{To}, draw=" in s.code() and "plot[smooth, " in s.code(), "open, with a tip")
+    whole = s.scene()
+    eq(from_tikz(s.code()), whole, "Python reads the same")
+    eq(s.js("document.querySelectorAll('.ln.hl').length"), 1, "its line is marked in the code")
+    p.reload()
+    p.wait_for_function("() => server.ok")
+    eq(s.scene(), whole, "still there after a reload")
+    ok(s.js("picture().svg.querySelectorAll('path').length") >= 2, "exported")
+    s.js("select([], [], [0])")
+    p.keyboard.press("Delete")
+    ok("curves" not in s.scene(), "gone")
+    s.load({"version": 1, "nodes": [], "edges": []})
+
+
 def check_tools_and_hints(s):
     p, tool = s.page, lambda name: s.page.locator(f".tool[data-tool={name}]")
     hint = p.locator("#hint")
-    names = ["Select", "Box", "Rounded", "Circle", "Ellipse", "Diamond", "Text", "Point", "Line", "Arrow"]
+    names = ["Select", "Box", "Rounded", "Circle", "Ellipse", "Diamond", "Curve", "Text", "Point", "Line", "Arrow"]
     eq(p.locator("#tools .tool span").all_inner_texts(), names, "every tool shows its name")
 
     ok(p.locator("#empty li").count() == 3 and hint.is_hidden(), "an empty sheet: three steps, no hint")
@@ -922,7 +969,11 @@ def geometry_scenes():
     free = {"version": 1, "nodes": [{"id": f"p{k}", "shape": "point", "x": x, "y": y} for k, (x, y) in enumerate([(0, 0), (60, 0), (30, 40), (90, 45)])] + [n("a", 90, 0, label="A")],
             "edges": [{"from": "p0", "to": "p1", "width": "ultra thick", "label": "$f$", "label2": "$g$"}, {"from": "p1", "to": "p2", "width": "ultra thick"}, {"from": "p2", "to": "p0", "bend": 30, "label": "up", "label2": "down", "pos": 30},
                       {"from": "p2", "to": "p3", "arrow": "<->"}, {"from": "p3", "to": "a", "arrow": "->", "bend": -40}, {"from": "a", "to": "p1", "arrow": "->", "label": "x", "label2": "yes"}]}
-    return [FIXTURE, free, {"version": 1, "nodes": gems, "edges": places}, {"version": 1, "nodes": shapes, "edges": straight}, {"version": 1, "nodes": shapes, "edges": fan},
+    blob = {"version": 1, "nodes": [n("a", 0, 0, label="A")], "edges": [], "curves": [
+        {"points": [[40, 0], [10, 30], [-30, 25], [-45, -5], [0, -20]], "closed": True, "draw": "#000000", "fill": "#E8EDF4"},
+        {"points": [[50, -20], [60, 10], [85, -10], [90, 25]], "tension": 10, "draw": "#000000", "arrow": "<->", "width": "thick"},
+        {"points": [[50, 30], [80, 40]], "draw": "#000000", "arrow": "->"}, {"points": [[50, 50], [80, 60]], "draw": "#000000", "arrow": "<->"}, {"points": [[0, 40], [20, 60], [40, 45]], "closed": True, "tension": 0, "fill": "#C0C0C0"}]}
+    return [FIXTURE, free, blob, {"version": 1, "nodes": gems, "edges": places}, {"version": 1, "nodes": shapes, "edges": straight}, {"version": 1, "nodes": shapes, "edges": fan},
             {"version": 1, "nodes": ring, "edges": spokes},
             {"version": 1, "nodes": [n("p", -30, 0, "circle"), n("q", 30, 1, fill="#C0C0C0", minw=1), n("s", 0, 31, label="$C+N$")],
              "edges": [{"from": "p", "to": "q", "bend": -30}, {"from": "p", "to": "s", "arrow": "->", "label": "up"}, {"from": "q", "to": "s", "arrow": "<-", "bend": 60}]}]
@@ -952,19 +1003,23 @@ def truth(scene, workdir):
         return [to_mm(q) for seg in o.original_path for q in seg[1:]]
 
     paths, nodes, edges = iter(objs), [], []
+
+    def line_and_tips(e):
+        line, tips = points(next(paths)), []
+        for _ in range({"<->": 2}.get(e.get("arrow"), int("arrow" in e))):
+            tip = next(paths)
+            tips.append(tip_point(points(tip), tip.linewidth * PT_MM))
+        return line, tips
+    curves = [line_and_tips(c) for c in scene.get("curves", [])]
     for n in scene["nodes"]:
         if "draw" in n or "fill" in n:
             o = next(paths)
             nodes.append((n["id"], (*to_mm((o.x0, o.y0)), *to_mm((o.x1, o.y1)))))
     for e in scene["edges"]:
-        line, tips = points(next(paths)), []
-        for _ in range({"<->": 2}.get(e.get("arrow"), int("arrow" in e))):
-            tip = next(paths)
-            tips.append(tip_point(points(tip), tip.linewidth * PT_MM))
-        edges.append((line, tips))
+        edges.append(line_and_tips(e))
     ok(next(paths, None) is None, "every path in the PDF accounted for")
     glyphs = [to_mm(o.matrix[4:]) for o in page if isinstance(o, LTChar)]  # baseline origins
-    return nodes, edges, glyphs
+    return nodes, curves + edges, glyphs
 
 
 def tip_point(pts, lw):
@@ -994,7 +1049,7 @@ def canvas_geometry(s, scene):
           : [num(e,'cx') - num(e,'rx'), num(e,'cy') - num(e,'ry'), 2 * num(e,'rx'), 2 * num(e,'ry')];
         return [g.getAttribute('data-node'), [...mm(x, y + h), ...mm(x + w, y)]];
       });
-      const edges = [...document.querySelectorAll('.edge')].map(g => {
+      const edges = [...document.querySelectorAll('.curve, .edge')].map(g => {
         const v = g.querySelector('.line').getAttribute('d').match(/-?[\\d.]+/g).map(Number), pts = [];
         for (let i = 0; i < v.length; i += 2) pts.push(mm(v[i], v[i + 1]));
         return [pts, [...g.querySelectorAll('.tip')].map(t => mm(...t.getAttribute('points').split(' ')[0].split(',').map(Number)))];
@@ -1036,10 +1091,13 @@ def check_geometry(s):
                 note("label", [glyphs[at]], [pos], f"scene {i}, glyph {at}")
                 at += count
             eq(at, len(glyphs), "every glyph in the PDF accounted for")
-            for e, (tl, tt), (cl, ct) in zip(scene["edges"], t_edges, c_edges):
+            for e, (tl, tt), (cl, ct) in zip(scene.get("curves", []) + scene["edges"], t_edges, c_edges):
                 eq((len(tl), len(tt)), (len(cl), len(ct)), f"same path structure: {e}")
                 note("edge end", [tl[0], tl[-1]], [cl[0], cl[-1]], f"scene {i}, {e}")
-                note("curve middle", [middle(tl)], [middle(cl)], f"scene {i}, {e}")
+                if "points" in e:
+                    note("curve middle", tl, cl, f"scene {i}, {e}")       # every point and handle of it
+                else:
+                    note("curve middle", [middle(tl)], [middle(cl)], f"scene {i}, {e}")
                 if tt:                                # order of the two tips may differ
                     note("arrow tip", tt, [min(ct, key=lambda q: math.dist(p, q)) for p in tt], f"scene {i}, {e}")
     return worst
@@ -1077,10 +1135,10 @@ def main():
 
         checks = [check_draw_and_edit, check_edges, check_code, check_pending_input, check_undo, check_multi, check_untrusted,
                   lambda s: check_import(s, args.shots), check_nothing_is_lost, check_preview, check_persistence, check_keyboard, check_tools_and_hints,
-                  check_diamond_label_place_and_overlaps, check_points_and_lines, lambda s: check_export(s, args.shots), check_tex_files]
+                  check_diamond_label_place_and_overlaps, check_points_and_lines, check_curves, lambda s: check_export(s, args.shots), check_tex_files]
         names = ["draw, connect, move, resize", "edges: bend and reconnect", "code panel", "typed but not yet confirmed", "undo and redo", "multi-select, align, inspector",
                  "untrusted labels", "import: all outcomes", "nothing is lost", "preview and TeX errors", "autosave and files", "keyboard only", "tool names, rounded, locked tools, hints",
-                 "diamond, place of a label, overlaps", "points, lines, two texts", "export as SVG and PNG", "open and download .tex"]
+                 "diamond, place of a label, overlaps", "points, lines, two texts", "curves", "export as SVG and PNG", "open and download .tex"]
         for name, check in zip(names, checks):
             page = open_page(viewport={"width": 1400, "height": 860})
             page.goto(url)

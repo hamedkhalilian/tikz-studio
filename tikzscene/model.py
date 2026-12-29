@@ -61,6 +61,11 @@ NODE_KEYS = frozenset({"id", "shape", "x", "y", "minw", "minh", "pad", "draw", "
 EDGE_KEYS = frozenset({"from", "to", "arrow", "bend", "color", "width",
                        "dashed", "dash", "double", "starttip", "endtip", "label", "label2", "pos"})
 
+# A smooth line through given places, open or closed; drawn behind the nodes.
+CURVE_KEYS = frozenset({"points", "closed", "tension", "draw", "fill", "width", "dashed", "dash", "arrow", "starttip", "endtip"})
+CURVE_POINTS = 60
+TENSION = (0, 20)  # tenths; absent = 7
+
 _ID = re.compile(r"[a-z][a-z0-9]{0,15}")
 _HEX = re.compile(r"#[0-9A-F]{6}")
 _CNAME = re.compile(r"c([0-9A-F]{6})")
@@ -220,8 +225,8 @@ def validate(scene) -> None:
                     curved edges within TikZ's reach
       3. TeX     -- the compiler itself; see tests/test_compile.py
     """
-    if not isinstance(scene, dict) or set(scene) != {"version", "nodes", "edges"}:
-        raise SceneError(["scene must be an object with exactly: version, nodes, edges"])
+    if not isinstance(scene, dict) or set(scene) - {"curves"} != {"version", "nodes", "edges"}:
+        raise SceneError(["scene must be an object with exactly: version, nodes, edges, and curves if there are any"])
     p = []
     if not (_is_int(scene["version"]) and scene["version"] == VERSION):
         p.append(f"version: must be {VERSION}")
@@ -233,6 +238,11 @@ def validate(scene) -> None:
         _check_node(p, f"nodes[{k}]", n, ids, good)
     for k, e in enumerate(edges):
         _check_edge(p, f"edges[{k}]", e, ids, good)
+    if "curves" in scene:
+        if not (isinstance(scene["curves"], list) and scene["curves"]):
+            raise SceneError(p + ["curves must be a non-empty array (omit it for none)"])
+        for k, c in enumerate(scene["curves"]):
+            _check_curve(p, f"curves[{k}]", c)
     if p:
         raise SceneError(p)
 
@@ -316,6 +326,51 @@ def _check_edge(p, w, e, ids, good):
                          " or make the edge straight")
     if "color" in e:
         _colour(p, f"{w}.color", e["color"], default="#000000")
+    _check_line(p, w, e)
+    if "label" in e:
+        _label(p, f"{w}.label", e["label"])
+    if "label2" in e:
+        _label(p, f"{w}.label2", e["label2"])
+        if "label" not in e:
+            p.append(f"{w}.label2: needs 'label' -- it is the text on the other side")
+    if "pos" in e:
+        _int_in(p, f"{w}.pos", e["pos"], *POS)
+        if e["pos"] == 50:
+            p.append(f"{w}.pos: 50 is the middle, the default -- omit the field")
+        if "label" not in e:
+            p.append(f"{w}.pos: needs 'label' -- it says where the label sits")
+
+
+def _check_curve(p, w, c):
+    if not _fields(p, w, c, CURVE_KEYS, ("points",)):
+        return
+    if "closed" in c and c["closed"] is not True:
+        p.append(f"{w}.closed: store true or omit the field")
+    least = 3 if "closed" in c else 2
+    if not (isinstance(c["points"], list) and least <= len(c["points"]) <= CURVE_POINTS
+            and all(isinstance(q, list) and len(q) == 2 and all(_is_int(v) and abs(v) <= XY_MAX for v in q) for q in c["points"])):
+        p.append(f"{w}.points: {least} to {CURVE_POINTS} pairs of whole mm within {XY_MAX}")
+    if "tension" in c:
+        _int_in(p, f"{w}.tension", c["tension"], *TENSION)
+        if c["tension"] == 7:
+            p.append(f"{w}.tension: 7 is the default -- omit the field")
+    for f in ("draw", "fill"):
+        if f in c:
+            _colour(p, f"{w}.{f}", c[f])
+    if "draw" not in c:
+        for f in ("width", "dashed", "dash", "arrow"):
+            if f in c:
+                p.append(f"{w}.{f}: needs 'draw' -- there is no line")
+        if "fill" not in c:
+            p.append(f"{w}: needs 'draw' or 'fill'")
+    if "arrow" in c and "closed" in c:
+        p.append(f"{w}.arrow: a closed line has no ends")
+    if "arrow" in c and c["arrow"] not in ARROWS:
+        p.append(f"{w}.arrow: one of {ARROWS} (omit for a plain line)")
+    _check_line(p, w, c)
+
+
+def _check_line(p, w, e):
     if "width" in e and e["width"] not in WIDTHS:
         p.append(f"{w}.width: one of {WIDTHS}")
     if "dashed" in e and e["dashed"] is not True:
@@ -337,18 +392,6 @@ def _check_edge(p, w, e, ids, good):
                 p.append(f"{w}.{f}: one of {tuple(TIPS)} (omit for Stealth)")
             if e.get("arrow") not in with_it:
                 p.append(f"{w}.{f}: 'arrow' has no tip at this end")
-    if "label" in e:
-        _label(p, f"{w}.label", e["label"])
-    if "label2" in e:
-        _label(p, f"{w}.label2", e["label2"])
-        if "label" not in e:
-            p.append(f"{w}.label2: needs 'label' -- it is the text on the other side")
-    if "pos" in e:
-        _int_in(p, f"{w}.pos", e["pos"], *POS)
-        if e["pos"] == 50:
-            p.append(f"{w}.pos: 50 is the middle, the default -- omit the field")
-        if "label" not in e:
-            p.append(f"{w}.pos: needs 'label' -- it says where the label sits")
 
 
 def _fields(p, w, obj, allowed, required):

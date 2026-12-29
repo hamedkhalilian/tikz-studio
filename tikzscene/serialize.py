@@ -20,6 +20,7 @@ def to_tikz(scene: dict) -> str:
     out = [HEADER, BEGIN]
     for hex6 in sorted(_custom_colours(scene)):
         out.append(f"  \\definecolor{{{color_name(hex6)}}}{{HTML}}{{{hex6[1:]}}}")
+    out += ["  " + _curve(c) for c in scene.get("curves", ())]
     out += ["  " + _node(n) for n in scene["nodes"]]
     points = {n["id"] for n in scene["nodes"] if n["shape"] == "point"}
     out += ["  " + _edge(e, points) for e in scene["edges"]]
@@ -43,7 +44,22 @@ def _custom_colours(scene):
     for e in scene["edges"]:
         if "color" in e:
             used.add(e["color"])
+    for c in scene.get("curves", ()):
+        used.update(c[f] for f in ("draw", "fill") if f in c)
     return used - set(NAMED)
+
+
+def _curve(c):
+    opts = [_tips(c)] if "arrow" in c else []
+    if c.get("draw", "#000000") != "#000000":
+        opts.append(f"draw={color_name(c['draw'])}")
+    if "fill" in c:
+        opts.append(f"fill={color_name(c['fill'])}")
+    opts += [c[f] for f in ("width",) if f in c] + ["dashed"] * ("dashed" in c) + [c[f] for f in ("dash",) if f in c]
+    o = f"[{', '.join(opts)}]" if opts else ""
+    points = " ".join(f"({mm_to_cm(x)},{mm_to_cm(y)})" for x, y in c["points"])
+    return (f"\\{'draw' if 'draw' in c else 'fill'}{o} plot[smooth{' cycle' * ('closed' in c)}, tension={mm_to_cm(c.get('tension', 7))}]"
+            f" coordinates {{{points}}};")
 
 
 def round_ends(e, points) -> bool:

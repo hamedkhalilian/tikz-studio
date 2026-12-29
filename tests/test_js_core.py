@@ -114,13 +114,13 @@ class JsCore(unittest.TestCase):
     def test_malformed_scenes(self):
         """Wrong types everywhere, including keys that mean something to JavaScript."""
         rng, scenes = random.Random(7), [None, [], {}, 3, "x", {"version": 1}, {"version": 1, "nodes": {}, "edges": []}]
-        values = [None, True, False, 0, -1, 1.5, 501, "", "a", "a\n", "A", "#FFFFFF", "#FFFFFF\n", "thick", "->", "<->", "dotted", "bar", "hookleft",
+        values = [None, True, False, 0, -1, 1.5, 501, "", "a", "a\n", "A", "#FFFFFF", "#FFFFFF\n", "thick", "->", "<->", "dotted", "bar", "hookleft", [[0, 0], [1, 1], [2, 0]], [[0, 0]], [[0, 0, 0], [1, 1]], [[0.5, 0], [1, 1], [2, 2]],
                   [], {}, "x" * 120, "x" * 121, r"\Huge " + "x" * 120, r"\parbox{30mm}{" + "x" * 380 + "}", "x" * 401, "\U0001d6fc" * 400, "\U0001d6fc" * 401, "a\u2028b", "\\", "{", "}{", "٣", "constructor"]
-        keys = ["id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill", "textcolor", "width", "rounded", "aspect", "pos", "dash", "double", "starttip", "endtip", "label", "label2",
+        keys = ["id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill", "textcolor", "width", "rounded", "aspect", "pos", "dash", "double", "starttip", "endtip", "label", "label2", "points", "closed", "tension",
                 "from", "to", "arrow", "bend", "color", "dashed", "__proto__", "constructor", "toString"]
         for _ in range(3000):
             s = gen.near(rng)
-            objs = s["nodes"] + s["edges"]
+            objs = s["nodes"] + s["edges"] + s.get("curves", [])
             if not objs:
                 continue
             o = rng.choice(objs)
@@ -153,6 +153,12 @@ class JsCore(unittest.TestCase):
                "[-{To]", "[->, -{Bar}]", "[-{Bar}, ->]", "[-{constructor}]", "[{Bar}]", "[- {Bar}]"]]
         t += [body(r"\coordinate (a) at (0,0);", b, d) for b in (r"\node (b) at (3,0) {};", r"\coordinate (b) at (3,0) ;", r"\coordinate (b) at (3,0);", r"\coordinate[draw] (b) at (3,0);")
               for d in (r"\draw (a) -- (b);", r"\draw[line cap=round] (a) -- (b);", r"\draw[dashed] (a) -- (b);", r"\draw[dashed, line cap=round] (a) -- (b);")]
+        t += [body(x) for x in (r"\draw plot[smooth, tension=0.7] coordinates {(0,0) (1,1)};", r"\draw[->, thick] plot[smooth, tension=1] coordinates {(0,0) (1,1) (2,0)};",
+                               r"\fill[fill=black] plot[smooth cycle, tension=0.7] coordinates {(0,0) (1,1) (2,0)};", r"\fill plot[smooth cycle, tension=0.7] coordinates {(0,0) (1,1) (2,0)};",
+                               r"\draw plot[smooth cycle, tension=0.7] coordinates {(0,0) (1,1)};", r"\draw[-{Bar}] plot[smooth cycle, tension=0.7] coordinates {(0,0) (1,1) (2,0)};",
+                               r"\draw plot[smooth, tension=2.1] coordinates {(0,0) (1,1)};", r"\draw plot[smooth, tension=0.75] coordinates {(0,0) (1,1)};", r"\draw plot[smooth, tension=0.7] coordinates {(0,0)  (1,1)};",
+                               r"\draw[double] plot[smooth, tension=0.7] coordinates {(0,0) (1,1)};", r"\draw plot coordinates {(0,0) (1,1)};", r"\draw plot[smooth, tension=0.7] coordinates {(0,0) (1,1.55)};")]
+        t += [body(r"\node (a) at (0,0) {};", r"\draw plot[smooth, tension=0.7] coordinates {(0,0) (1,1)};")]
         t += [tikz_edge(x) for x in ["-- node[midway, auto] {l} node[midway, auto, swap] {m} (b);", "-- node[midway, auto, swap] {m} (b);", "-- node[midway, auto] {l} node[pos=0.3, auto, swap] {m} (b);",
                                      "-- node[pos=0.3, auto] {l} node[pos=0.3, auto, swap] {m} (b);", "-- node[midway, auto] {l} node[midway, auto, swap] {} (b);"]]
         for c in ODD_SPACES:

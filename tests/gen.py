@@ -104,6 +104,32 @@ def edge(rng, a, b):
     return e
 
 
+def curve(rng):
+    c = {"points": [[_int(rng, -XY_MAX, XY_MAX), _int(rng, -XY_MAX, XY_MAX)] for _ in range(rng.choice([3, 4, 6, 60]))]}
+    if rng.random() < 0.6:
+        c["closed"] = True
+    elif rng.random() < 0.3:
+        c["points"] = c["points"][:2]
+    if rng.random() < 0.5:
+        c["tension"] = rng.choice([0, 1, 5, 6, 8, 10, 20])
+    if rng.random() < 0.5:
+        c["fill"] = colour(rng)
+    if "fill" not in c or rng.random() < 0.7:
+        c["draw"] = colour(rng)
+        if rng.random() < 0.4:
+            c["width"] = rng.choice(WIDTHS)
+        if rng.random() < 0.3:
+            c["dashed"] = True
+        elif rng.random() < 0.3:
+            c["dash"] = rng.choice(DASHES)
+        if "closed" not in c and rng.random() < 0.6:
+            c["arrow"] = rng.choice(ARROWS)
+            for f, sign in (("starttip", "<"), ("endtip", ">")):
+                if sign in c["arrow"] and rng.random() < 0.5:
+                    c[f] = rng.choice([*TIPS])
+    return c
+
+
 def scene(rng):
     nodes = [node(rng, i) for i in ids(rng, rng.randint(0, 6))]
     edges = []
@@ -111,7 +137,10 @@ def scene(rng):
         for _ in range(rng.randint(0, 6)):
             a, b = rng.sample(nodes, 2)
             edges.append(edge(rng, a, b))
-    return {"version": 1, "nodes": nodes, "edges": edges}
+    s = {"version": 1, "nodes": nodes, "edges": edges}
+    if rng.random() < 0.4:
+        s["curves"] = [curve(rng) for _ in range(rng.randint(1, 3))]
+    return s
 
 
 def near(rng):

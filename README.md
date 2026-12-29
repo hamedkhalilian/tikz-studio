@@ -12,7 +12,7 @@ Draw a figure and get its TikZ, or paste TikZ and tune it with the mouse. One sm
 
 [Full demo video (1:37)](docs/demo.mp4) · [How it works, explained from the beginning (PDF)](docs/paper/tikz-studio.pdf)
 
-It is young: rectangles, circles, ellipses, diamonds, points, text, and straight or bent lines and arrows. No free curves, filled areas, right-angle arrows, loops or plots yet. Tested on Linux with Chrome; Windows with WSL has not been tested systematically.
+It is young: rectangles, circles, ellipses, diamonds, points, text, straight or bent lines and arrows, and free curves. No right-angle arrows, loops or function plots yet. Tested on Linux with Chrome; Windows with WSL has not been tested systematically.
 
 ## Start (Windows with WSL, or Linux)
 
@@ -39,6 +39,7 @@ Without a server, `tikzscene/studio.html` also opens by double click: drawing an
 |---|---|
 | draw a box, a rounded box, an ellipse, a diamond | press `R`, `O`, `E` or `D`, then drag |
 | draw a line between any two places | press `L` and drag; or click, click, click for several segments, `Esc` ends it |
+| draw a free form, such as a manifold | press `B` and drag; pull its dots, pull a small dot to add one, double-click a dot to remove it. **Closed** off makes it an open curve |
 | place a dot, such as a vertex of a graph | press `P` and click |
 | draw several in a row | double-click the tool (or `Shift` with its key); `Esc` leaves it |
 | write a label | just type after drawing, or double-click a shape; Enter keeps the text. TeX such as `$\Delta r$` works. |
@@ -116,7 +117,7 @@ An import is never believed because a program says so: the result is compiled an
 * `from_tikz(to_tikz(m)) == m` for every valid scene `m`.
 * A valid scene compiles if its labels are ordinary text that pdfLaTeX has characters for. Farsi, Greek letters and signs like ≤ typed directly do not compile (the editor says so); mathematics in `$...$` does.
 * **"matched" is strong evidence, not a proof.** Differences of a few pixels can escape. The docstring of `oracle.py` lists the known cases with numbers.
-* A scene knows rectangles, circles, ellipses, diamonds, points, text, and straight or bent lines between them. Plots, free curves, filled areas, grids, brackets, other shapes, line widths and tip sizes of your own cannot be expressed. Such pictures end as approximate or render-only.
+* A scene knows rectangles, circles, ellipses, diamonds, points, text, straight or bent lines between them, and smooth curves through given places. Importing takes in all of these but the curves. Function plots, filled polygons, grids, brackets, other shapes, line widths and tip sizes of your own cannot be expressed. Such pictures end as approximate or render-only.
 * TeX runs without shell access, confined to its own folder, with limits on time, memory and output. The confinement needs Linux or WSL with a Linux TeX. **With a Windows MiKTeX (`pdflatex.exe`) most of it does not apply**; use that only for your own files. That setup has not been tested.
 
 ## Tried on real figures (December 2026)

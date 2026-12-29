@@ -9,7 +9,8 @@
   "properties": {
     "version": {"type": "integer", "const": 1},
     "nodes": {"type": "array", "items": {"$ref": "#/definitions/node"}},
-    "edges": {"type": "array", "items": {"$ref": "#/definitions/edge"}}
+    "edges": {"type": "array", "items": {"$ref": "#/definitions/edge"}},
+    "curves": {"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/curve"}}
   },
   "definitions": {
     "id": {"type": "string", "pattern": "^[a-z][a-z0-9]{0,15}$"},
@@ -46,6 +47,33 @@
         {"if": {"required": ["rounded"]}, "then": {"properties": {"shape": {"const": "rectangle"}}}},
         {"if": {"required": ["aspect"]}, "then": {"properties": {"shape": {"const": "diamond"}}}},
         {"if": {"properties": {"shape": {"const": "point"}}}, "then": {"maxProperties": 4}}
+      ]
+    },
+    "curve": {
+      "description": "A smooth line through the points, open or closed, behind the nodes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["points"],
+      "properties": {
+        "points": {"type": "array", "minItems": 2, "maxItems": 60, "items": {"type": "array", "items": {"$ref": "#/definitions/xy"}, "minItems": 2, "maxItems": 2}},
+        "closed": {"$ref": "#/definitions/flag"},
+        "tension": {"description": "in tenths; omitted = 7", "type": "integer", "minimum": 0, "maximum": 20, "not": {"const": 7}},
+        "draw": {"$ref": "#/definitions/color"},
+        "fill": {"$ref": "#/definitions/color"},
+        "width": {"$ref": "#/definitions/width"},
+        "dashed": {"$ref": "#/definitions/flag"},
+        "dash": {"enum": ["densely dashed", "dotted", "densely dotted", "dashdotted"]},
+        "arrow": {"enum": ["->", "<-", "<->"]},
+        "starttip": {"$ref": "#/definitions/tip"},
+        "endtip": {"$ref": "#/definitions/tip"}
+      },
+      "anyOf": [{"required": ["draw"]}, {"required": ["fill"]}],
+      "dependencies": {"width": ["draw"], "dashed": ["draw"], "dash": ["draw"], "arrow": ["draw"]},
+      "allOf": [
+        {"if": {"required": ["closed"]}, "then": {"properties": {"points": {"minItems": 3}}, "not": {"required": ["arrow"]}}},
+        {"if": {"required": ["dash"]}, "then": {"not": {"required": ["dashed"]}}},
+        {"if": {"required": ["starttip"]}, "then": {"required": ["arrow"], "properties": {"arrow": {"enum": ["<-", "<->"]}}}},
+        {"if": {"required": ["endtip"]}, "then": {"required": ["arrow"], "properties": {"arrow": {"enum": ["->", "<->"]}}}}
       ]
     },
     "edge": {
