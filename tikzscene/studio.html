@@ -156,6 +156,9 @@ input:disabled,select:disabled{opacity:.4}
 .status.warn{background:#2C2618;color:#F0D9AE}
 .foot{padding:6px 12px;border-top:1px solid var(--code-line);color:var(--code-dim);font-size:11.5px;line-height:1.5}
 .foot code{font-family:var(--mono);color:var(--code-fg)}
+.work a{color:inherit;text-decoration:underline} .foot a{color:var(--code-fg)}
+.menu{inset:auto;margin:0;width:min(270px,92vw);padding:8px;border:1px solid var(--line-major);border-radius:9px;background:var(--panel);color:var(--ink);box-shadow:0 6px 24px #0003}
+.menu .btn{width:100%;justify-content:flex-start;margin-bottom:6px} .menu p{margin:2px 4px;color:var(--ink-soft);line-height:1.45}
 .preview{flex:1 1 0;min-height:0;overflow:auto;padding:14px;display:flex;flex-direction:column;align-items:center;gap:10px}
 .preview img{background:#fff;padding:8px;max-width:100%;border-radius:3px;margin:auto}
 .preview p{margin:0;color:var(--code-dim);line-height:1.5}
@@ -218,9 +221,15 @@ dialog .actions{justify-content:flex-end;margin:0}
       <option value="cash">Cash-flow timeline</option>
     </select>
     <button class="btn" id="new">New</button>
-    <button class="btn" id="open" title="Open a scene saved as .json">Open</button>
-    <button class="btn" id="save" title="Save the scene as .json">Save</button>
-    <input type="file" id="file" accept=".json,application/json" hidden>
+    <button class="btn" id="open" title="Open a .tex file, or a scene saved as .json">Open</button>
+    <button class="btn" id="save" title="Save the scene as .json. For a .tex file use Download .tex.">Save</button>
+    <button class="btn" id="export" popovertarget="exportmenu" title="Save the drawing as a picture, SVG or PNG. Labels are close to LaTeX, not exact; for exact text use the .tex file.">Export</button>
+    <div class="menu" id="exportmenu" popover>
+      <button class="btn" id="svg">SVG, transparent</button>
+      <button class="btn" id="png">PNG, white, 3x size</button>
+      <p>Made from the canvas. Labels are close to LaTeX, not exact; for exact text use the .tex file.</p>
+    </div>
+    <input type="file" id="file" accept=".tex,.json,application/json" hidden>
   </div>
 </header>
 <main>
@@ -2358,7 +2367,7 @@ function renderCode() {
   const msg = $("codemsg");
   msg.hidden = !codeError;
   if (codeError) {
-    msg.querySelector("span").textContent = codeError.text;
+    msg.querySelector("span").replaceChildren(codeError.text, ...(codeError.foreign && !server.ok ? [" Importing other people's TikZ needs the ", localVersion(), "."] : []));
     $("import").hidden = !(server.ok && codeError.foreign);
     $("import").disabled = !!job;
   }
@@ -2491,7 +2500,7 @@ function replaceScene(next, keepText) {
 }
 $("tex").addEventListener("click", () => {
   const t = code.value.replace(/\n?$/, "\n");
-  download("figure.tex", "application/x-tex", /\\documentclass/.test(t) ? t : wrapDocument(t));
+  download(baseName() + ".tex", "application/x-tex", /\\documentclass/.test(t) ? t : wrapDocument(t));
 });
 $("copy").addEventListener("click", async () => {
   let ok = true;
@@ -2502,20 +2511,127 @@ $("copy").addEventListener("click", async () => {
   $("copy").textContent = ok ? "Copied" : "Press Ctrl+C";
   setTimeout(() => { $("copy").textContent = "Copy"; }, 1500);
 });
-$("save").addEventListener("click", () => { if (figure) return void saveFile(); flushCode(); download("figure.json", "application/json", JSON.stringify(scene, null, 2) + "\n"); });
+$("save").addEventListener("click", () => { if (figure) return void saveFile(); flushCode(); download(baseName() + ".json", "application/json", JSON.stringify(scene, null, 2) + "\n"); });
 $("open").addEventListener("click", () => $("file").click());
 $("file").addEventListener("change", async () => {
   const file = $("file").files[0];
   $("file").value = "";
   if (!file) return;
   if (file.size > 5e6) return toast("This file is too large to be a scene.");
+  if (/\.tex$/i.test(file.name)) return openTex(file.name, await file.text());
   let next;
   try { next = JSON.parse(await file.text()); } catch (err) { return toast(file.name + " is not JSON, so nothing was opened."); }
   const problem = problemOf(next);
   if (problem) return toast(file.name + " was not opened. " + problem);
   replaceScene(next);
+  openedName = file.name;
 });
-$("new").addEventListener("click", () => { importNote(""); replaceScene({ nodes: [], edges: [] }); toast("New sheet. Undo brings the figure back."); });
+$("new").addEventListener("click", () => { importNote(""); openedName = ""; replaceScene({ nodes: [], edges: [] }); toast("New sheet. Undo brings the figure back."); });
+/* A picture of ours goes to the canvas; anything else is shown in the code panel, canvas unchanged. */
+function openTex(name, text) {
+  const parts = text.match(/\\begin\{tikzpicture\}[^]*?\\end\{tikzpicture\}/g) || [];
+  let next = null, inside = false;
+  if (text.length > 2e5) return toast(name + " is too large to be one figure.");
+  try { next = fromTikz(text); } catch (err) {
+    if (parts.length === 1) try { next = fromTikz(parts[0]); inside = true; } catch (err2) { /* shown as text */ }
+  }
+  importNote("");
+  openedName = name;
+  if (next) {
+    const problem = replaceScene(next);
+    if (problem) toast(problem);
+    else if (inside) toast("Only the picture was taken from " + name + ". Download .tex writes the picture without the text around it.");
+    return;
+  }
+  settle();
+  pushUndo(JSON.stringify(scene), draft);
+  lastCommit = { tag: null, time: 0 };
+  setDraft(text);
+  flushCode();
+}
+let openedName = "";
+const baseName = () => ((figure && figure.name) || openedName).replace(/\.[^.]*$/, "") || "figure";
+
+/* --- the drawing as a picture, made here in the browser --- */
+/* Only what belongs to the figure is copied from the canvas (.shape .line .tip .lbl),
+   and only the elements and attributes named here: no grid, no marks, no links, no scripts. */
+const PICTURE_TAGS = /^(rect|circle|ellipse|path|polygon|g|text|image)$/;
+const PICTURE_ATTRS = ["x", "y", "width", "height", "rx", "ry", "cx", "cy", "r", "d", "points", "fill", "stroke", "stroke-width", "stroke-dasharray",
+  "font-size", "font-weight", "font-style", "text-anchor", "transform", "textLength", "lengthAdjust", "preserveAspectRatio"];
+function copyForPicture(from, parent) {
+  if (!PICTURE_TAGS.test(from.tagName)) return null;
+  const to = el(from.tagName, Object.fromEntries(PICTURE_ATTRS.map(k => [k, from.getAttribute(k)])), parent);
+  if (from.style.fill) to.setAttribute("fill", from.style.fill);
+  if (from.tagName === "image") {                          // a label set by TeX
+    const href = from.getAttribute("href") || "";
+    if (!/^data:image\/png;base64,[A-Za-z0-9+/=\s]+$/.test(href)) { to.remove(); return null; }
+    to.setAttributeNS("http://www.w3.org/1999/xlink", "xlink:href", href);
+    if (from.style.mixBlendMode) to.setAttribute("style", "mix-blend-mode:multiply");
+  } else if (from.tagName === "text") {
+    to.setAttribute("font-family", getComputedStyle(from).fontFamily.replace(/"/g, "'"));   // names only, ending in a generic family
+    to.setAttributeNS("http://www.w3.org/XML/1998/namespace", "xml:space", "preserve");
+    to.textContent = from.textContent.replace(/[^\t\n\r\x20-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, "\uFFFD");   // what XML allows
+  } else for (const child of from.children) copyForPicture(child, to);
+  return to;
+}
+function picture() {                                       // { svg, w, h }, sizes in canvas px at zoom 1; null: nothing drawn
+  const svg = el("svg", {}), box = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const from of canvas.querySelectorAll(".node > .shape, .edge > .line, .edge > .tip, .node > .lbl, .edge > .lbl")) {
+    const to = copyForPicture(from, svg), group = from.parentNode, b = from.getBBox();
+    if (!to) continue;
+    let half = 0;
+    if (from.matches(".shape, .line")) {                   // the canvas thickens hairlines when zoomed out
+      const o = group.hasAttribute("data-node") ? nodeById(group.getAttribute("data-node")) : scene.edges[group.getAttribute("data-edge")];
+      const width = lineWidthPt(o) * PT * PX;
+      to.setAttribute("stroke-width", f3(width));
+      if (to.getAttribute("stroke") !== "none") half = width / 2;
+    }
+    box[0] = Math.min(box[0], b.x - half); box[1] = Math.min(box[1], b.y - half);
+    box[2] = Math.max(box[2], b.x + b.width + half); box[3] = Math.max(box[3], b.y + b.height + half);
+  }
+  if (!svg.firstChild) return null;
+  const margin = 4 * PT * PX, w = box[2] - box[0] + 2 * margin, h = box[3] - box[1] + 2 * margin;      // 4pt, as in our .tex file
+  svg.setAttribute("viewBox", [box[0] - margin, box[1] - margin, w, h].map(f3).join(" "));
+  return { svg, w, h };
+}
+const svgText = (p, width, height) => {
+  p.svg.setAttribute("width", width); p.svg.setAttribute("height", height);
+  return new XMLSerializer().serializeToString(p.svg);
+};
+async function exportPicture(kind) {
+  $("exportmenu").hidePopover();
+  settle();
+  flushCode();
+  const p = picture(), name = baseName() + "." + kind;
+  if (!p) return toast("There is nothing on the canvas to export.");
+  let note = "";
+  if (kind === "svg") download(name, "image/svg+xml", svgText(p, f3(p.w / PX) + "mm", f3(p.h / PX) + "mm") + "\n");
+  else {
+    const scale = Math.min(3, 16000 / Math.max(p.w, p.h), Math.sqrt(1e8 / (p.w * p.h)));               // browsers limit the size of a picture
+    const c = h("canvas", { width: Math.ceil(p.w * scale), height: Math.ceil(p.h * scale) }), g = c.getContext("2d"), img = new Image();
+    try {
+      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgText(p, c.width, c.height));
+      await img.decode();
+      g.fillStyle = "#FFFFFF";
+      g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0, c.width, c.height);
+      const blob = await new Promise(done => c.toBlob(done, "image/png"));
+      if (!blob) throw new Error("no picture");
+      download(name, "image/png", blob);
+    } catch (err) { return toast("This browser could not make the PNG. Try SVG."); }
+    if (scale < 3) note = " The figure is large, so the PNG is smaller than 3x.";
+  }
+  toast(name + " exported." + note + (p.svg.querySelector("text") ? " Its labels are close to LaTeX, not exact; for exact text use the .tex file." : ""));
+}
+$("svg").addEventListener("click", () => exportPicture("svg"));
+$("png").addEventListener("click", () => exportPicture("png"));
+$("exportmenu").addEventListener("toggle", ev => {
+  if (ev.newState !== "open") return;
+  const b = $("export").getBoundingClientRect(), m = $("exportmenu");
+  m.style.top = b.bottom + 6 + "px";
+  m.style.left = Math.max(8, Math.min(b.left, document.documentElement.clientWidth - m.offsetWidth - 8)) + "px";
+});
+
 /* --- one .tex file on disk (server started with --file) --- */
 let figure = null, loadingFile = false, saving = false;    // figure: { name, base, clean }
 const sceneText = () => JSON.stringify({ nodes: scene.nodes, edges: scene.edges });
@@ -2638,16 +2754,21 @@ const EXAMPLES = {
 $("examples").addEventListener("change", () => {
   const v = $("examples").value;
   $("examples").value = "";
-  if (has(EXAMPLES, v)) replaceScene(EXAMPLES[v]);
+  if (has(EXAMPLES, v)) { openedName = ""; replaceScene(EXAMPLES[v]); }
 });
 $("tryflow").addEventListener("click", () => { replaceScene(EXAMPLES.flow); canvas.focus({ preventScroll: true }); });
 $("twice").textContent = words("Double-click");
 
 /* ===================== local server: preview and import ===================== */
 var server = { ok: false, tex: false, llm: false, note: "" };
-const START = "python3 -m tikzscene.server";
+const START = "python3 -m tikzscene.server", REPO = "https://github.com/hamedkhalilian/tikz-studio";
+/* Our server answers only at these addresses and serves this page as "/". Anywhere else
+   (a file, GitHub Pages, any static host) there is none, and nothing is ever requested. */
+const HOME = /^https?:$/.test(location.protocol) && /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.pathname === "/";
+const localVersion = () => h("a", { href: REPO, target: "_blank", rel: "noopener noreferrer" }, "local version");
 async function api(path, body) {
   let r, data = null;
+  if (!HOME) throw Object.assign(new Error("This page runs without the local server."), { kind: "offline" });
   try {
     r = await fetch(path, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   } catch (err) { throw Object.assign(new Error("The local server does not answer. Is it still running?"), { kind: "offline" }); }
@@ -2658,12 +2779,13 @@ async function api(path, body) {
 }
 async function checkServer() {
   let hs = null;
-  if (/^https?:$/.test(location.protocol)) { try { hs = await api("/api/health"); } catch (err) { /* working alone is fine */ } }
+  try { hs = await api("/api/health"); } catch (err) { /* working alone is fine */ }
   const llm = hs && isObject(hs.llm) ? hs.llm : {}, before = server.ok;
   Object.assign(server, { ok: !!hs, tex: !!(hs && hs.tex && hs.raster), llm: llm.ok === true });
   const foot = $("foot");
   foot.replaceChildren();
-  if (!hs) foot.append("For the TeX preview and AI import, run ", h("code", {}, START), " and open the address it prints.");
+  if (!hs && !HOME && location.protocol !== "file:") foot.append("Your figures stay in this browser; nothing is uploaded. Not available online: the TeX preview and the import of other people's TikZ. They need the ", localVersion(), ".");
+  else if (!hs) foot.append("For the TeX preview and import, run ", h("code", {}, START), " and open the address it prints.");
   else if (!server.tex) foot.append("Server connected, but no preview: " + String(hs.tex_message || "pdflatex or pdftoppm is missing."));
   else if (!server.llm) foot.append("TeX preview and import ready, without a local model.");
   else foot.append("TeX preview and import ready, with " + String(llm.model || "a local model") + ".");
@@ -2689,7 +2811,7 @@ async function renderPreview() {
   if ($("pane-preview").hidden) return;
   if (!server.ok) {
     previewKey = null;
-    box.replaceChildren(h("p", {}, "The preview is the picture TeX itself makes. It needs the local server."));
+    box.replaceChildren(h("p", {}, "The preview is the picture TeX itself makes. It needs the ", localVersion(), " with its server running."));
     return;
   }
   if (draft === null && !scene.nodes.length) { previewKey = null; box.replaceChildren(h("p", {}, "Nothing to preview yet.")); return; }
@@ -2842,7 +2964,7 @@ $("clashes").addEventListener("click", () => {
 const typing = t => /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !/^(checkbox|button)$/.test(t.type);
 document.addEventListener("keydown", ev => {
   const t = ev.target, mod = ev.ctrlKey || ev.metaKey, key = ev.key.toLowerCase();
-  if ($("review").open) return;
+  if ($("review").open || (key === "escape" && $("exportmenu").matches(":popover-open"))) return;
   if (mod && key === "s" && figure) {
     ev.preventDefault();
     settle();
@@ -2946,7 +3068,7 @@ new ResizeObserver(() => {                     // keep the middle of the figure 
   renderCanvas();
 }).observe(canvas);
 checkServer();
-window.addEventListener("focus", () => { if (!server.ok) checkServer(); });
+window.addEventListener("focus", () => { if (HOME && !server.ok) checkServer(); });
 </script>
 </body>
 </html>
