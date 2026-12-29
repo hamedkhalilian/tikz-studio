@@ -103,7 +103,7 @@ def import_tikz(src: str, client: LLMClient | None, max_attempts: int = 3,
 ## tikzscene/studio.html  — step 7
 
 One self-contained file, no external requests. Its only state is a Scene
-(same JSON as `scene.schema.json`): integer mm, y up. 1 cm = 40 px at zoom 1.
+(same JSON as `scene.schema.json`): mm with at most two decimals, y up. 1 cm = 40 px at zoom 1.
 Works without the server (draw, edit, export); render and import buttons
 light up when `/api/health` answers. It carries JavaScript ports of
 `validate`, `to_tikz` and `from_tikz` between the markers

@@ -1874,7 +1874,7 @@ const touches = (r, s) => !!r && !!s && (r.box && s.box
   : r.points.some(s.has) || s.points.some(r.has));
 const inside = (r, s) => r.points.every(s.has);
 /* Lies r on the body or the text of node s? Wholly inside, only the text counts. */
-const covers = (r, s) => inside(r, s.body) || inside(s.body, r) ? touches(r, s.text) || touches(s.body, r.text) : touches(r, s.body);
+const covers = (r, s) => inside(r, s.body) ? touches(r, s.text) : inside(s.body, r) ? touches(s.body, r.text) : touches(r, s.body);
 function textRegion(x, y, label) {
   const L = layoutLabel(label);
   return region(x, y, L.w / 2 * PT, (L.h + L.d) / 2 * PT, "rectangle");

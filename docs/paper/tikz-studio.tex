@@ -82,8 +82,9 @@ The scene is stored as JSON, a common text format for structured data. One node 
 \begin{table}[h]\centering\small
 \begin{tabularx}{\textwidth}{@{}lYY@{}}\toprule
  & Must be given & May be given \\\midrule
-Node & name, shape (rectangle, circle, ellipse, diamond), position & minimum size, inner distance, colours of border, fill and text, line width, rounded corners, label\\
-Edge & the two nodes it joins & arrowheads, bend angle, colour, line width, dashed, label and its place\\\bottomrule
+Node & name, shape (rectangle, circle, ellipse, diamond, point), position & minimum size, inner distance, colours of border, fill and text, line width and dashes, rounded corners, label\\
+Edge & the two nodes it joins (or one, for a loop) & arrowheads, bend angle or right angle, colour, line width, dashed or double, one or two labels and their place\\
+Curve & the places it runs through & open or closed, roundness (0 gives a polygon), line and fill colour, line width, dashes, arrowheads\\\bottomrule
 \end{tabularx}
 \caption{What a scene can say. Labels are ordinary LaTeX, so \texttt{\$\textbackslash Delta r\$} works.}
 \end{table}
@@ -130,7 +131,7 @@ cannot know which of the two to return. Every meaning must therefore have exactl
 \emph{canonical form}:
 
 \begin{itemize}
-\item \textbf{Lengths are whole millimetres.} No decimal fractions inside the program, so no rounding surprises. The code
+\item \textbf{Lengths are millimetres with at most two decimals.} The mouse moves in whole millimetres; finer values are typed or imported. Two decimals are few enough that every value is written and read back exactly. The code
 shows centimetres, and the conversion only moves a decimal point: $238 \mapsto 23.8$, $240 \mapsto 24$.
 \item \textbf{Colours} are written \code{\#RRGGBB} with capital letters.
 \item \textbf{A field that equals the TikZ default is left out}, always.
@@ -139,7 +140,7 @@ cannot be expressed as a regular expression, since balanced brackets form a cont
 \end{itemize}
 
 $E$ writes every node and every edge in one fixed pattern on one line, with the options always in the same order. This is what makes $D$
-short: about 180 lines of Python.
+short: about 300 lines of Python.
 
 \subsection{A useful side effect}
 
@@ -156,7 +157,7 @@ check, so that drawing also works without the server, and random scenes must giv
 
 \section{The editor}
 
-The editor is one HTML file of about 2{,}700 lines without external libraries. A few details decide whether it feels right.
+The editor is one HTML file of about 3{,}600 lines without external libraries. A few details decide whether it feels right.
 
 \subsection{Showing what \TeX{} will draw}
 
@@ -254,7 +255,7 @@ compared.
 
 \subsection{Why this is harder than it sounds}
 
-Comparing pixel by pixel fails at once. Positions are rounded to whole millimetres, so each coordinate can move by up to $0.5$~mm, and two objects can drift
+Comparing pixel by pixel fails at once. Positions of texts were rounded to whole millimetres when this was built (now to at most $0.16$~mm), so each coordinate could move by up to $0.5$~mm, and two objects can drift
 apart by up to about $1$~mm along each axis. At 100 dots per inch, 1~mm is about 4 pixels, while a small letter is about 6
 pixels high. If one tolerates 4 pixels everywhere, an \emph{r} passes for an \emph{s}. If one tolerates nothing, every rounded figure is rejected.
 
@@ -385,9 +386,8 @@ The interfaces between the parts were written down before the parts were built, 
 \section{Limits and next steps}
 
 \begin{itemize}
-\item \textbf{Shapes.} Rectangle, circle, ellipse and diamond only.
-\item \textbf{Free lines.} A line must join two nodes. Plots, grids, brackets and free curves cannot be expressed. Free lines and named points would raise the number of expressible test figures from 196 to at most 785.
-It is the most useful next step, and it changes the file format.
+\item \textbf{Shapes.} Rectangle, circle, ellipse, diamond, and free areas given by the places on their outline.
+\item \textbf{Curves.} A curve runs smoothly through given places. Curves with a chosen direction at each end (\code{out=}, \code{in=}, control points), arcs, rotated texts and transparency cannot be expressed. The table above was measured on 24 December 2026, before points, curves, areas, loops and right angles existed.
 \item \textbf{``Matched'' is strong evidence, not a proof.} Differences of a few pixels can escape.
 \item \textbf{One picture per file.}
 \item \textbf{Tested systematically on Linux only}, with Chrome. Windows works through WSL (Linux inside Windows) but has not been tested systematically.

@@ -785,9 +785,13 @@ _HOOK = r"""
   \def\pgfsyssoftpath@rectsizetoken##1##2{\tzp@app{s##1,##2}}\def\pgfsyssoftpath@closepathtoken##1##2{\tzp@one\tzp@z\tzp@app{z}}%
   \def\pgfsyssoftpath@specialroundtoken##1##2{\tzp@app{o##1,##2}}\pgfsyssoftpath@getcurrentpath\tzp@soft\tzp@soft
   \xdef\tzp@g{\def\noexpand\tzp@m{\tzp@m}\def\noexpand\tzp@l{\tzp@l}\def\noexpand\tzp@cc{\tzp@cc}\def\noexpand\tzp@r{\tzp@r}\def\noexpand\tzp@z{\tzp@z}}%
-  \endgroup\tzp@g\ifnum\tzp@q<400 \tzp@add{G|\tzp@path|\tzp@soft@g}\fi}
+  \endgroup\tzp@g
+  % plain lines are in the records S already; each G gets an object of its own, because a long list takes TeX long
+  \edef\tzp@t{\tzp@mode\tzp@path,\tzp@cc,\tzp@r}\edef\tzp@u{draw\tzp@segd,0,0}%
+  \ifx\tzp@t\tzp@u\else\ifnum\tzp@q<400 \immediate\pdfobj{(TZG<\pdfescapehex{G|\tzp@path|\tzp@soft@g/}>)}\fi\fi}
+\def\tzp@segd{}
 \let\tzp@o@use\pgfusepath
-\def\pgfusepath#1{\begingroup\ifx\tzp@node\pgfutil@empty\tzp@pieces\fi
+\def\pgfusepath#1{\begingroup\def\tzp@mode{#1}\ifx\tzp@node\pgfutil@empty\tzp@pieces\fi
     \tzp@hex{pgfstrokecolor}\tzp@c\tzp@hex{pgffillcolor}\tzp@d
     \tzp@tip\pgf@start@tip@sequence\let\tzp@ka\tzp@kk\tzp@tip\pgf@end@tip@sequence\let\tzp@kb\tzp@kk
     \tzp@add{U|\tzp@path|\tzp@node|#1|\tzp@c|\tzp@d|\the\pgflinewidth|%
@@ -796,6 +800,7 @@ _HOOK = r"""
       \iftikz@mode@double\pgfinnerlinewidth\fi|\iftikz@decoratepath1\fi|\tzp@pat|\tzp@count|\ifpgf@arccorners1\fi}%
   \endgroup\tzp@o@use{#1}}
 \def\tzp@seg#1#2{% #1: target, #2: bend
+  \xdef\tzp@segd{\tzp@path}%
   \ifx\tikz@moveto@waiting\relax\tzp@pt{\pgfqpoint{\tikz@lastx}{\tikz@lasty}}\tzp@f
     \tzp@add{S|\tzp@path|c:\tzp@f|#1|#2}%
   \else\tzp@add{S|\tzp@path|n:\pdfescapehex{\tikz@moveto@waiting}|#1|#2}\fi}
@@ -899,7 +904,8 @@ def probe_document(document: str) -> Optional[Draft]:
     if not m:
         return None
     try:
-        records = bytes.fromhex(m.group(1).decode()).decode("utf-8", "replace")
+        shapes = b"".join(re.findall(rb"\(TZG<([0-9A-F]*)>\)", pdf))
+        records = bytes.fromhex((shapes + m.group(1)).decode()).decode("utf-8", "replace")
         return draft_scene(records, _cells(document))
     except (ValueError, LookupError, ArithmeticError):
         # another TikZ version, or a source that forges the records. A forged
@@ -1094,7 +1100,6 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
                 curves.append(o)
             else:
                 shapes.append(o)
-                taken.add(o["id"])
                 order[o["id"]] = int(path)
         if rest is None:                       # too odd: as if there were no shapes
             continue
@@ -1229,8 +1234,9 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
         _take_over(n, nodes, points, edges, drawn_by, order, names)
         at = next((k for k, o in enumerate(nodes) if order.get(o["id"], 0) >= order[n["id"]]), len(nodes))
         nodes.insert(at, n)
+    _lead_to_nodes(nodes, points, edges, drawn_by, order, boxes)
     used = {e[f] for e in edges for f in ("from", "to")}
-    nodes = [n for n in nodes if n["shape"] != "point" or n["id"] in used] + points
+    nodes = [n for n in nodes if n["shape"] != "point" or n["id"] in used] + [n for n in points if n["id"] in used]
     if not nodes and not curves:
         return None
     parents = {u[10] for u in use.values()}          # \draw (a) edge (b): empty itself
@@ -1418,6 +1424,7 @@ def _draw_shape(kind, what, u, tips, taken, notes, layer):
              "shape": kind, "x": _mm(x), "y": _mm(y), "minw": _mm(w), "minh": _mm(h), "pad": 0}
         if abs(o["x"]) > XY_MAX or abs(o["y"]) > XY_MAX or not all(SIZE_MIN <= o[f] <= SIZE_MAX for f in ("minw", "minh")):
             return None, False
+        taken.add(o["id"])
         who = f"the {kind} {o['id']}"
         if corner and corner[0]:
             o["rounded"] = True
@@ -1459,6 +1466,23 @@ def _take_over(dot, nodes, points, edges, drawn_by, order, names):
     order[spot["id"]] = order.pop(dot["id"])
     dot["id"] = spot["id"]
     (nodes if spot in nodes else points).remove(spot)
+
+
+def _lead_to_nodes(nodes, points, edges, drawn_by, order, boxes):
+    r"""\draw (0,0) -- (1,0); \node[draw, fill=white] at (1,0) {}; -- the line ends under the node, where nobody
+    sees it. Our lines lie over the nodes, so it must stop at the border: it becomes a line to that node."""
+    for n in nodes:
+        if n["shape"] == "point" or "fill" not in n or not ("draw" in n or n["fill"] == "#FFFFFF"):
+            continue
+        spots = {p["id"] for p in nodes + points if p["shape"] == "point" and abs(n["x"] - p["x"]) + abs(n["y"] - p["y"]) < 0.05}
+        for e in edges if spots else ():
+            for f, other, sign in (("from", "to", "<"), ("to", "from", ">")):
+                if e[f] not in spots or e[other] == n["id"] or sign in e.get("arrow", "") or drawn_by[id(e)] >= order[n["id"]]:
+                    continue
+                box, (x, y) = boxes.get(n["id"], ()), boxes[e[other]][0] if e[other] in boxes else (math.inf, math.inf)
+                if len(box) == 5 and box[1][0] < x < box[2][0] and box[3][1] < y < box[4][1]:
+                    continue                   # it runs wholly under the node
+                e[f] = n["id"]
 
 
 def _source_name(r):

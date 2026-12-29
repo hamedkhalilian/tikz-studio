@@ -327,6 +327,16 @@ class LooseTexts(unittest.TestCase):
         s = self.scene_of(r"\coordinate (a) at (0,0);\coordinate (b) at (2,0);\fill[red] (a) circle (2pt);\draw (a) -- (b);")
         self.assertIn("point", [n["shape"] for n in s["nodes"] if n["id"] == "a"])        # the line lies over the dot: that would show
 
+    def test_a_line_that_ends_under_a_node_leads_to_it(self):
+        line, box = r"\draw (0,0) -- (3,0);", r"\node[draw,fill=yellow!20] (b) at (3,0) {B};"
+        self.assertEqual(self.scene_of(line + box)["edges"], [{"from": "p", "to": "b"}])
+        s = import_tikz(r"\begin{tikzpicture}" + box + line + r"\end{tikzpicture}", None).scene
+        self.assertNotIn("b", s["edges"][0].values())            # drawn later: it lies over the box
+
+    def test_several_dots_in_one_command(self):
+        s = self.scene_of(r"\draw (0,0) -- (2,0);\fill (0,0) circle (2pt) (2,0) circle (2pt) (1,1) circle (2pt);")
+        self.assertEqual(([n["shape"] for n in s["nodes"]], len({n["id"] for n in s["nodes"]})), (["circle"] * 3, 3))
+
     def test_right_angles_and_loops(self):
         ab = r"\node[draw] (a) at (0,0) {A};\node[draw] (b) at (3,2) {B};"
         s = self.scene_of(ab + r"\draw[-Stealth] (a) -| node[pos=.25,above] {x} (b);\draw (b) |- (a);")

@@ -2,7 +2,7 @@
 
 Draw a figure and get its TikZ, or paste TikZ and tune it with the mouse. One small local program; nothing leaves your computer.
 
-![A flowchart drawn from an empty sheet, with the code written along the way](docs/images/demo.gif)
+![A small automaton with a loop and right-angle arrows, drawn from an empty sheet, with the code written along the way](docs/images/demo.gif)
 
 * **Draw** shapes, labels and arrows. The TikZ code is written along the way.
 * **Go back.** Open the code again, a year later, and carry on with the mouse. No extra project file.
@@ -10,7 +10,7 @@ Draw a figure and get its TikZ, or paste TikZ and tune it with the mouse. One sm
 
 **[Try it online](https://hamedkhalilian.github.io/tikz-studio/)**, nothing to install: drawing, code and export work there, and figures stay in your browser. The TeX preview and the import need the local version below.
 
-[Full demo video (1:37)](docs/demo.mp4) · [How it works, explained from the beginning (PDF)](docs/paper/tikz-studio.pdf)
+[Full demo video (1:02)](docs/demo.mp4) · [How it works, explained from the beginning (PDF)](docs/paper/tikz-studio.pdf)
 
 It is young: rectangles, circles, ellipses, diamonds, points, text, straight, bent or right-angled lines and arrows, loops, free curves and polygons. No function plots yet, and no curves with a direction of their own at each end. Tested on Linux with Chrome; Windows with WSL has not been tested systematically.
 
@@ -137,6 +137,17 @@ Imported **without a model**, typically in about 3 seconds:
 
 All 86 results in the first two columns were also compared by eye; none was wrong. The import was improved on these same
 figures, so new ones may do somewhat worse. The figures themselves are not part of this package.
+
+On 29 December 2026, with curves, areas, loops and right angles, the import was tried on 334 figures from 94 recent arXiv
+papers (30 of them graph theory). These are ordinary figures of papers, not chosen for what a scene can express:
+
+| | matched | only the arrowheads differ | approximate | only partly | no usable scene |
+|---|---|---|---|---|---|
+| before these features | 10 | 1 | 97 | 105 | 121 |
+| with them | 52 | 8 | 119 | 109 | 46 |
+
+The 52 were also compared by eye, side by side; none looked different. This import, too, was improved on these same figures.
+The most frequent remaining obstacles are other corner radii, rotated texts, curves given by control points, and lines that lie under shapes.
 
 ## Tests
 
