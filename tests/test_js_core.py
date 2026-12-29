@@ -78,7 +78,13 @@ class JsCore(unittest.TestCase):
 
     def test_wrap_document(self):
         text = to_tikz(fixture())
-        self.assertEqual(js([("wrap", text)]), [{"ok": wrap_document(text)}])
+        whole = wrap_document(text)
+        self.assertEqual(js([("wrap", text)]), [{"ok": whole}])
+        older = whole.replace("\\usepackage{amsmath,amssymb}\n", "")
+        self.assertNotEqual(older, whole)
+        for text in (whole, older):
+            self.assertEqual(from_tikz(text), fixture())
+        self.assertAgree([whole, older, whole.replace("amssymb", "xcolor")])
 
     def test_every_bad_case_is_rejected(self):
         cases = []

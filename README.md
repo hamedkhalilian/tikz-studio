@@ -12,7 +12,7 @@ Draw a figure and get its TikZ, or paste TikZ and tune it with the mouse. One sm
 
 [Full demo video (1:37)](docs/demo.mp4) · [How it works, explained from the beginning (PDF)](docs/paper/tikz-studio.pdf)
 
-It is young: rectangles, circles, ellipses, diamonds, points, text, straight or bent lines and arrows, and free curves. No right-angle arrows, loops or function plots yet. Tested on Linux with Chrome; Windows with WSL has not been tested systematically.
+It is young: rectangles, circles, ellipses, diamonds, points, text, straight, bent or right-angled lines and arrows, loops, free curves and polygons. No function plots yet, and no curves with a direction of their own at each end. Tested on Linux with Chrome; Windows with WSL has not been tested systematically.
 
 ## Start (Windows with WSL, or Linux)
 
@@ -45,8 +45,12 @@ Without a server, `tikzscene/studio.html` also opens by double click: drawing an
 | write a label | just type after drawing, or double-click a shape; Enter keeps the text. TeX such as `$\Delta r$` works. |
 | draw an arrow | press `G`, then drag from one shape to another, or to an empty place |
 | write above and below an arrow | double-click it for the first text, use **Other side** in the panel for the second. Formulas as in TeX: `$\frac{a}{b}$` |
-| choose the arrowheads and the line | click the arrow: 12 kinds of tip for each end (hooks, bar, two heads, dots ...), dashed, dotted, double |
+| choose the arrowheads and the line | click the arrow: 12 kinds of tip for each end (hooks, bar, two heads, dots ...), dashed, dotted, double. Borders can be dashed, too |
 | bend an arrow | pull the dot in its middle |
+| make it go round a corner | click it, then **Way** in the panel: across first, or up or down first |
+| draw a loop | press `G`, drag out of a shape and back into it; its dot moves it to another side |
+| set a line width or a size exactly | type it in the panel: `0.65` pt, `1.234` cm. Dragging stays on whole millimetres |
+| draw a polygon | press `B`, set **Roundness** to 0 |
 | move the text of an arrow | drag it along the arrow, or over to the other side |
 | find what lies on each other | click the notice "2 overlaps" at the bottom left; **Free spot for label** moves a text away |
 | copy a shape | `Ctrl+D` |
@@ -117,10 +121,10 @@ An import is never believed because a program says so: the result is compiled an
 * `from_tikz(to_tikz(m)) == m` for every valid scene `m`.
 * A valid scene compiles if its labels are ordinary text that pdfLaTeX has characters for. Farsi, Greek letters and signs like ≤ typed directly do not compile (the editor says so); mathematics in `$...$` does.
 * **"matched" is strong evidence, not a proof.** Differences of a few pixels can escape. The docstring of `oracle.py` lists the known cases with numbers.
-* A scene knows rectangles, circles, ellipses, diamonds, points, text, straight or bent lines between them, and smooth curves through given places. Importing takes in all of these but the curves. Function plots, filled polygons, grids, brackets, other shapes, line widths and tip sizes of your own cannot be expressed. Such pictures end as approximate or render-only.
+* A scene knows rectangles, circles, ellipses, diamonds, points, text, straight, bent or right-angled lines between them, loops on four sides, and curves and polygons through given places, all with any line width. Importing takes in all of these, also circles, rectangles and areas drawn as plain paths. Curves given by control points or by `out=` and `in=`, arcs, other shapes, rotated texts, transparency, patterns and tip sizes of your own cannot be expressed. Such pictures end as approximate or render-only.
 * TeX runs without shell access, confined to its own folder, with limits on time, memory and output. The confinement needs Linux or WSL with a Linux TeX. **With a Windows MiKTeX (`pdflatex.exe`) most of it does not apply**; use that only for your own files. That setup has not been tested.
 
-## Tried on real figures (December 2026)
+## Tried on real figures (24 December 2026, before curves, polygons, loops and right angles)
 
 2,031 pictures from public collections (PetarV-/TikZ, janosh/diagrams, walmes/Tikz, MartinThoma/LaTeX-examples,
 xinychen/awesome-latex-drawing) and the examples of the TikZ manual. 1,561 compiled here, and in 980 TeX found nodes to measure.
@@ -145,8 +149,8 @@ python3 tests/bench_llm.py                        # import benchmark on tests/co
 
 ## Scene format
 
-* Lengths: whole **millimetres**, y up. Colours: `#RRGGBB`, upper case.
-* `pad` (inner sep) is in whole points.
+* Lengths: **millimetres** with at most two decimals, y up. Colours: `#RRGGBB`, upper case.
+* `pad` (inner sep) is in points; `width` is a TikZ name such as `thick`, or points where no name fits. At most two decimals.
 * Optional fields are **omitted** when they equal the TikZ default.
 * Labels are raw TeX.
 * A bent edge may span at most about 35 cm per axis: beyond that TikZ itself stops with "Dimension too large".
@@ -161,8 +165,8 @@ TikZ Studio is smaller. What it does differently: it asks TeX for the real geome
 
 ## Next
 
-* a diamond
-* free lines and named points
+* curves with a direction at each end (`to[out=30, in=150]`)
+* rotated text
 
 ## Licence
 

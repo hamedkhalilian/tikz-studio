@@ -681,7 +681,7 @@ function edgeTikz(e, points) {
   return "\\draw" + bracket(o) + " (" + e.from + ") " + conn + label + " (" + e.to + ");";
 }
 function wrapDocument(tikz) {
-  return "\\documentclass[tikz,border=4pt]{standalone}\n\\usetikzlibrary{arrows.meta,shapes.geometric}\n"
+  return "\\documentclass[tikz,border=4pt]{standalone}\n\\usetikzlibrary{arrows.meta,shapes.geometric}\n\\usepackage{amsmath,amssymb}\n"
     + "\\begin{document}\n" + tikz + "\\end{document}\n";
 }
 
@@ -704,8 +704,11 @@ function fromTikz(src) {
   const lines = splitLines(src).map((s, k) => ({ s: strip(s), no: k + 1 }))
     .filter(l => l.s && !l.s.startsWith("%"));
   const [open, close] = wrapDocument("\n").split("\n\n").map(part => part.trim().split("\n"));
-  if (open.every((l, k) => lines[k] && lines[k].s === l) && lines[lines.length - 1].s === close[0])
-    lines.splice(0, lines.length, ...lines.slice(open.length, -1));       // the .tex file we write ourselves
+  for (const top of [open, open.filter(l => !l.includes("amssymb"))])      // older files are without that line
+    if (top.every((l, k) => lines[k] && lines[k].s === l) && lines[lines.length - 1].s === close[0]) {
+      lines.splice(0, lines.length, ...lines.slice(top.length, -1));       // the .tex file we write ourselves
+      break;
+    }
   if (lines.length < 2 || lines[0].s !== BEGIN || lines[lines.length - 1].s !== END)
     throw new NotOurDialect("expected exactly one TikZ Studio tikzpicture");
   const defined = new Set(), curves = [], nodes = [], edges = [];
@@ -1937,9 +1940,15 @@ const clampXY = v => tidy(Math.max(-XY_MAX, Math.min(XY_MAX, v)));
 
 function hitNode(p, except, exact) {          // topmost node under p; small nodes get some tolerance
   const tol = 5 / (PX * view.z);
-  for (const n of [...scene.nodes].reverse()) {
+  for (const strict of [true, false]) for (const n of [...scene.nodes].reverse()) {      // strict: bare words get no tolerance
     if (n.id === except || Array.isArray(except) && except.includes(n.id)) continue;
-    const { hw, hh } = halfSize(n), slack = exact && Math.max(hw, hh) > tol ? 0 : tol;   // a dot always gets it
+    let { hw, hh } = halfSize(n);
+    const bare = !n.draw && !n.fill && n.label && !n.minw && !n.minh;
+    if (bare) {        // bare words: not the empty rim around them, a dot may lie there
+      const rim = (has(n, "pad") ? n.pad : INNER_SEP) * PT;
+      hw -= rim; hh -= rim;
+    }
+    const slack = exact && Math.max(hw, hh) > tol || bare && strict ? 0 : tol;   // a dot always gets it
     const dx = Math.abs(p.x - n.x) / (hw + slack), dy = Math.abs(p.y - n.y) / (hh + slack);
     if (n.shape === "rectangle" ? dx <= 1 && dy <= 1 : n.shape === "diamond" ? dx + dy <= 1 : dx * dx + dy * dy <= 1) return n.id;
   }
@@ -2053,7 +2062,7 @@ canvas.addEventListener("pointerdown", ev => {
     return;
   }
   const hit = ev.target.closest("[data-node],[data-edge]");
-  const under = !hit ? hitNode(p, null, true) : hit.getAttribute("data-node") || (ev.target.tagName === "path" && nodeUnderEdge(p, scene.edges[hit.getAttribute("data-edge")]));
+  const under = !hit ? hitNode(p, null, true) : hit.hasAttribute("data-node") ? hitNode(p, null, true) || hit.getAttribute("data-node") : (ev.target.tagName === "path" && nodeUnderEdge(p, scene.edges[hit.getAttribute("data-edge")]));
   const k = hit && hit.getAttribute("data-edge"), text = k !== null && tool === "select" && !ev.shiftKey && labelUnder(p, k);
   if (text) {
     startGesture({ type: "label", edge: Number(k), dx: text.x - p.x, dy: text.y - p.y, second: text.second }, ev);
@@ -2420,7 +2429,7 @@ function hintNow() {                          // [what it teaches, text]; null t
   if (tool === "text") return ["text", "Click where the text should go"];
   if (tool !== "select") return ["shape", "Drag to draw, or click for a standard size"];
   if (selEdges.size === 1 && !selNodes.size && scene.edges[[...selEdges][0]].label) return ["edgepos", "Drag the text to move it along the arrow or to its other side"];
-  if (selEdges.size === 1 && !selNodes.size) return ["edgelabel", scene.edges[[...selEdges][0]].loop ? "Double-click to label the loop, pull its dot to another side" : "Double-click to label the arrow, pull its dot to bend it"];
+  if (selEdges.size === 1 && !selNodes.size) return ["edgelabel", scene.edges[[...selEdges][0]].loop ? "Double-click to label the loop, pull its dot to another side" : scene.edges[[...selEdges][0]].route ? "Double-click to label the arrow" : "Double-click to label the arrow, pull its dot to bend it"];
   if (selNodes.size === 1 && !selEdges.size && nodeById([...selNodes][0]).shape === "point") return ["point", "Drag the point: its lines follow"];
   if (selNodes.size === 1 && !selEdges.size) return ["label", nodeById([...selNodes][0]).label ? "Double-click to change the text" : "Double-click to write in it"];
   if (selCurves.size === 1 && !selNodes.size && !selEdges.size) return ["curve", "Pull a dot; pull a small dot to add one; double-click a dot to remove it"];
@@ -2708,7 +2717,7 @@ const iconAction = (name, d, run) => h("button", { type: "button", class: "btn i
 function widthField(caption, b) {
   const input = h("input", { type: "text", inputmode: "decimal", "aria-label": caption + " width in pt", autocomplete: "off", style: "width:52px;flex:none" });
   const root = selectField(caption, WIDTH_OPTIONS.concat([["own", "other"]]), {
-    get: () => typeof b.get("width") === "number" ? "own" : b.get("width") || "", disabled: () => b.off && b.off(),
+    get: () => typeof b.get("width") === "number" ? "own" : b.get("width") || "", disabled: () => b.off && b.off(), wide: true,
     set: v => v === "own" ? (input.focus(), input.select(), null) : b.put(v) });
   const show = () => { if (document.activeElement !== input) input.value = ptText(lineWidthPt(b.first())); input.disabled = !!(b.off && b.off()); };
   const apply = () => {

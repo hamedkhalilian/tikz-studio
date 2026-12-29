@@ -11,6 +11,7 @@ from .model import BEGIN, END, HEADER, NAMED, TIPS, color_name, mm_to_cm, percen
 PREAMBLE = (
     "\\documentclass[tikz,border=4pt]{standalone}\n"
     "\\usetikzlibrary{arrows.meta,shapes.geometric}\n"
+    "\\usepackage{amsmath,amssymb}\n"
 )
 
 

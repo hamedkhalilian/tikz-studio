@@ -28,6 +28,7 @@ _cache, _lock = OrderedDict(), Lock()
 _HEAD = r"""\documentclass{article}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,shapes.geometric}
+\usepackage{amsmath,amssymb}
 \pdfobjcompresslevel0 \begin{document}\makeatletter
 \newbox\tzpage \newbox\tzlabel \def\tzsizes{}\newdimen\tzwd
 \long\def\tzput#1#2#3{\setbox\tzlabel\hbox{\normalfont\normalsize\color[HTML]{#1}\ignorespaces#3\unskip}%

@@ -407,6 +407,13 @@ def check_widths_ways_loops(s):
     ok("route" not in edge(), "straight again")
 
     p.keyboard.press("Escape")
+    dot = {"id": "c", "shape": "circle", "x": 0, "y": 0, "minw": 2, "minh": 2, "pad": 0, "fill": "#000000"}
+    s.load({"version": 1, "nodes": [dot, {"id": "t", "shape": "rectangle", "x": 0, "y": 2.4, "label": "$C$"}], "edges": []})
+    s.click(0, 0)
+    eq(s.js("[...selNodes]"), ["c"], "the rim of a text does not cover the dot beside it")
+    s.click(0, 2.8)
+    eq(s.js("[...selNodes]"), ["t"], "its letters can be grabbed")
+    p.keyboard.press("Escape")
     s.load({"version": 1, "nodes": [box("a", -40, 20), box("b", 30, -20)], "edges": []})
     s.click(60, 60)
     p.keyboard.press("g")

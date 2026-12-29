@@ -37,8 +37,10 @@ _EDGE_LABEL = re.compile(r" node\[(?:midway|pos=0\.([0-9]{1,2})), auto\] ")
 def from_tikz(src: str) -> dict:
     lines = [ln.strip() for ln in src.splitlines()]
     lines = [ln for ln in lines if ln and not ln.startswith("%")]
-    if lines[:len(_OPEN)] == _OPEN and lines[-1] == _CLOSE:
-        lines = lines[len(_OPEN):-1]                  # the whole .tex file that we write ourselves
+    for opening in (_OPEN, [ln for ln in _OPEN if "amssymb" not in ln]):      # older files are without that line
+        if lines[:len(opening)] == opening and lines[-1] == _CLOSE:
+            lines = lines[len(opening):-1]            # the whole .tex file that we write ourselves
+            break
     if len(lines) < 2 or lines[0] != BEGIN or lines[-1] != END:
         raise NotOurDialect("expected exactly one TikZ Studio tikzpicture")
     defined, curves, nodes, edges, stage = set(), [], [], [], 0
