@@ -82,8 +82,8 @@ The scene is stored as JSON, a common text format for structured data. One node 
 \begin{table}[h]\centering\small
 \begin{tabularx}{\textwidth}{@{}lYY@{}}\toprule
  & Must be given & May be given \\\midrule
-Node & name, shape (rectangle, circle, ellipse), position & minimum size, inner distance, colours of border, fill and text, line width, rounded corners, label\\
-Edge & the two nodes it joins & arrowheads, bend angle, colour, line width, dashed, label\\\bottomrule
+Node & name, shape (rectangle, circle, ellipse, diamond), position & minimum size, inner distance, colours of border, fill and text, line width, rounded corners, label\\
+Edge & the two nodes it joins & arrowheads, bend angle, colour, line width, dashed, label and its place\\\bottomrule
 \end{tabularx}
 \caption{What a scene can say. Labels are ordinary LaTeX, so \texttt{\$\textbackslash Delta r\$} works.}
 \end{table}
@@ -385,10 +385,9 @@ The interfaces between the parts were written down before the parts were built, 
 \section{Limits and next steps}
 
 \begin{itemize}
-\item \textbf{Shapes.} Rectangle, circle and ellipse only. A diamond, the usual sign for a decision in a flowchart, is missing.
+\item \textbf{Shapes.} Rectangle, circle, ellipse and diamond only.
 \item \textbf{Free lines.} A line must join two nodes. Plots, grids, brackets and free curves cannot be expressed. Free lines and named points would raise the number of expressible test figures from 196 to at most 785.
 It is the most useful next step, and it changes the file format.
-\item \textbf{Clarity.} Toolbar icons have no visible names, and rounded corners are hidden in the side panel.
 \item \textbf{``Matched'' is strong evidence, not a proof.} Differences of a few pixels can escape.
 \item \textbf{One picture per file.}
 \item \textbf{Tested systematically on Linux only}, with Chrome. Windows works through WSL (Linux inside Windows) but has not been tested systematically.
