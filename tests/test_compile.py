@@ -36,6 +36,9 @@ def reach_scene(sa, sb, k, diagonal, bend):
     check allows: the boundary where a sound check matters most."""
     a = {"id": "a", "shape": sa, "x": 0, "y": 0, "draw": "#000000", "label": "W" * k}
     b = {"id": "b", "shape": sb, "x": 0, "y": 0, "draw": "#000000", "label": "W" * k}
+    for n in (a, b):
+        if n["shape"] == "point":
+            del n["draw"], n["label"]
     d = 0
     while True:
         b["x"] = d + 1

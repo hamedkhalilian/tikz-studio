@@ -251,7 +251,7 @@ def check_edges(s):
     s.drag(s.handle("to"), (60, 40))
     eq(s.scene()["edges"], [{"from": "a", "to": "c", "arrow": "->"}], "reconnect the end")
     s.drag(s.handle("from"), (30, -25))
-    eq(s.scene()["edges"][0]["from"], "a", "dropped on nothing: unchanged")
+    eq((s.scene()["edges"][0]["from"], s.node("p1")["shape"]), ("p1", "point"), "dropped on nothing: a free end")
     s.drag(s.handle("from"), (60, 0))
     eq(s.scene()["edges"][0]["from"], "b", "reconnect the start")
 
@@ -768,10 +768,59 @@ def check_diamond_label_place_and_overlaps(s):
     s.load({"version": 1, "nodes": [], "edges": []})
 
 
+def check_points_and_lines(s):
+    p = s.page
+    s.load({"version": 1, "nodes": [], "edges": []})
+    shape = lambda: ([(n["id"], n["shape"], n["x"], n["y"]) for n in s.scene()["nodes"]], [(e["from"], e["to"], e.get("arrow")) for e in s.scene()["edges"]])
+    p.keyboard.press("l")
+    for at in ((-40, 0), (0, 0), (-20, 25), (-40, 0)):                # click, click, click: closed again
+        s.click(*at)
+    eq(s.js("tool"), "select", "a click on something that is there ends the line")
+    eq(shape(), ([("p1", "point", -40, 0), ("p2", "point", 0, 0), ("p3", "point", -20, 25)], [("p1", "p2", None), ("p2", "p3", None), ("p3", "p1", None)]), "a triangle")
+    ok("\\coordinate (p1) at (-4,0);" in s.code() and "\\draw[line cap=round] (p1) -- (p2);" in s.code(), "in the code")
+    s.drag((-20, 25), (-20, 35))
+    eq(s.node("p3")["y"], 35, "a corner moves, and its two lines with it")
+    s.js("select([], [0])")
+    p.keyboard.press("Delete")
+    eq(len(s.scene()["nodes"]), 3, "points in use stay")
+    s.js("select([], [0, 1])")
+    p.keyboard.press("Delete")
+    eq(s.scene()["nodes"], [], "unused ones go with their last line")
+
+    p.keyboard.press("p")
+    s.click(20, 0), s.click(50, 0)
+    p.keyboard.press("Escape")
+    dot = {"shape": "circle", "y": 0, "minw": 2, "minh": 2, "pad": 0, "fill": "#000000"}
+    eq(s.scene()["nodes"], [{"id": "n1", "x": 20, **dot}, {"id": "n2", "x": 50, **dot}], "dots")
+    p.keyboard.press("g")
+    s.drag((20, 0), (20, 30))
+    eq(shape()[1], [("n1", "p1", "->")], "an arrow to an empty place")
+    s.drag((20, 30), (50, 0))                                       # its selected end, over to the other dot
+    eq((shape()[1], len(s.scene()["nodes"])), ([("n1", "n2", "->")], 2), "its free end finds the other dot")
+
+    # one text above, one below
+    p.keyboard.press("Enter")
+    p.keyboard.type("$f$")
+    p.keyboard.press("Enter")
+    p.get_by_label("Other side").fill("$g$")
+    p.keyboard.press("Enter")
+    ok("node[midway, auto] {$f$} node[midway, auto, swap] {$g$}" in s.code(), "a text on each side")
+    y = s.js("edgeGeometry(scene.edges[0], nodeById('n1'), nodeById('n2')).label2.y")
+    ok(y < 0, "the second one below")
+    s.drag((35, y), (27.5, y))
+    eq((s.scene()["edges"][0]["pos"], s.scene()["edges"][0]["label"]), (25, "$f$"), "they slide together")
+    s.drag((27.5, y), (27.5, -y))
+    eq((s.scene()["edges"][0]["label"], s.scene()["edges"][0]["label2"]), ("$g$", "$f$"), "and change places")
+    s.js("commit(s => { delete s.edges[0].label; })")
+    e = s.scene()["edges"][0]
+    eq((e["from"], e["arrow"], e["label"], e["pos"]), ("n2", "<-", "$f$", 75), "the one that is left stays below")
+    s.load({"version": 1, "nodes": [], "edges": []})
+
+
 def check_tools_and_hints(s):
     p, tool = s.page, lambda name: s.page.locator(f".tool[data-tool={name}]")
     hint = p.locator("#hint")
-    names = ["Select", "Box", "Rounded", "Circle", "Ellipse", "Diamond", "Text", "Arrow"]
+    names = ["Select", "Box", "Rounded", "Circle", "Ellipse", "Diamond", "Text", "Point", "Line", "Arrow"]
     eq(p.locator("#tools .tool span").all_inner_texts(), names, "every tool shows its name")
 
     ok(p.locator("#empty li").count() == 3 and hint.is_hidden(), "an empty sheet: three steps, no hint")
@@ -799,14 +848,14 @@ def check_tools_and_hints(s):
     n2 = s.node("n2")
     eq((n2["rounded"], n2["minw"], n2["minh"]), (True, 30, 10), "O is the shortcut")
     tool("edge").click()
-    eq(hint.inner_text(), "Drag from one shape to another", "hint for the arrow")
+    eq(hint.inner_text(), "Drag from one shape to another, or to an empty place", "hint for the arrow")
     eq(p.locator("[data-handle]").count(), 0, "no handles while drawing")
     s.drag((5.5, 25), (-35, 25))                      # from the border of the selected box: not a resize
     eq((s.scene()["edges"], s.node("n2")), ([{"from": "n2", "to": "n1", "arrow": "->"}], n2), "arrow from a selected box")
     ok("label the arrow" in hint.inner_text(), "hint after an arrow")
     tool("edge").click()
     s.click(20, 25)
-    ok("Now click the shape" in hint.inner_text(), "arrow by two clicks: what is next")
+    ok("Now click where" in hint.inner_text(), "arrow by two clicks: what is next")
     p.keyboard.press("Escape")
 
     # double click: the tool stays
@@ -870,7 +919,10 @@ def geometry_scenes():
             n("c", 70, -30, "diamond", aspect=7, minw=40, minh=20, label="$x$"), n("d", 0, -45, label="Stop")]
     places = [{"from": a, "to": b, "arrow": w, "label": "yes", "pos": t, **({"bend": v} if v else {})} for a, b, w, v, t in
               [("a", "b", "->", 0, 25), ("b", "c", "<-", 0, 80), ("c", "a", "<->", 30, 15), ("d", "a", "->", -70, 35), ("d", "c", "->", 90, 90), ("b", "d", "->", 20, 5), ("a", "d", "->", 0, 95)]]
-    return [FIXTURE, {"version": 1, "nodes": gems, "edges": places}, {"version": 1, "nodes": shapes, "edges": straight}, {"version": 1, "nodes": shapes, "edges": fan},
+    free = {"version": 1, "nodes": [{"id": f"p{k}", "shape": "point", "x": x, "y": y} for k, (x, y) in enumerate([(0, 0), (60, 0), (30, 40), (90, 45)])] + [n("a", 90, 0, label="A")],
+            "edges": [{"from": "p0", "to": "p1", "width": "ultra thick", "label": "$f$", "label2": "$g$"}, {"from": "p1", "to": "p2", "width": "ultra thick"}, {"from": "p2", "to": "p0", "bend": 30, "label": "up", "label2": "down", "pos": 30},
+                      {"from": "p2", "to": "p3", "arrow": "<->"}, {"from": "p3", "to": "a", "arrow": "->", "bend": -40}, {"from": "a", "to": "p1", "arrow": "->", "label": "x", "label2": "yes"}]}
+    return [FIXTURE, free, {"version": 1, "nodes": gems, "edges": places}, {"version": 1, "nodes": shapes, "edges": straight}, {"version": 1, "nodes": shapes, "edges": fan},
             {"version": 1, "nodes": ring, "edges": spokes},
             {"version": 1, "nodes": [n("p", -30, 0, "circle"), n("q", 30, 1, fill="#C0C0C0", minw=1), n("s", 0, 31, label="$C+N$")],
              "edges": [{"from": "p", "to": "q", "bend": -30}, {"from": "p", "to": "s", "arrow": "->", "label": "up"}, {"from": "q", "to": "s", "arrow": "<-", "bend": 60}]}]
@@ -1025,10 +1077,10 @@ def main():
 
         checks = [check_draw_and_edit, check_edges, check_code, check_pending_input, check_undo, check_multi, check_untrusted,
                   lambda s: check_import(s, args.shots), check_nothing_is_lost, check_preview, check_persistence, check_keyboard, check_tools_and_hints,
-                  check_diamond_label_place_and_overlaps, lambda s: check_export(s, args.shots), check_tex_files]
+                  check_diamond_label_place_and_overlaps, check_points_and_lines, lambda s: check_export(s, args.shots), check_tex_files]
         names = ["draw, connect, move, resize", "edges: bend and reconnect", "code panel", "typed but not yet confirmed", "undo and redo", "multi-select, align, inspector",
                  "untrusted labels", "import: all outcomes", "nothing is lost", "preview and TeX errors", "autosave and files", "keyboard only", "tool names, rounded, locked tools, hints",
-                 "diamond, place of a label, overlaps", "export as SVG and PNG", "open and download .tex"]
+                 "diamond, place of a label, overlaps", "points, lines, two texts", "export as SVG and PNG", "open and download .tex"]
         for name, check in zip(names, checks):
             page = open_page(viewport={"width": 1400, "height": 860})
             page.goto(url)

@@ -27,7 +27,7 @@
       "required": ["id", "shape", "x", "y"],
       "properties": {
         "id": {"$ref": "#/definitions/id"},
-        "shape": {"enum": ["rectangle", "circle", "ellipse", "diamond"]},
+        "shape": {"enum": ["rectangle", "circle", "ellipse", "diamond", "point"]},
         "x": {"$ref": "#/definitions/xy"},
         "y": {"$ref": "#/definitions/xy"},
         "minw": {"$ref": "#/definitions/size"},
@@ -44,7 +44,8 @@
       "allOf": [
         {"if": {"required": ["width"]}, "then": {"required": ["draw"]}},
         {"if": {"required": ["rounded"]}, "then": {"properties": {"shape": {"const": "rectangle"}}}},
-        {"if": {"required": ["aspect"]}, "then": {"properties": {"shape": {"const": "diamond"}}}}
+        {"if": {"required": ["aspect"]}, "then": {"properties": {"shape": {"const": "diamond"}}}},
+        {"if": {"properties": {"shape": {"const": "point"}}}, "then": {"maxProperties": 4}}
       ]
     },
     "edge": {
@@ -64,9 +65,11 @@
         "starttip": {"$ref": "#/definitions/tip"},
         "endtip": {"$ref": "#/definitions/tip"},
         "label": {"$ref": "#/definitions/label"},
+        "label2": {"$ref": "#/definitions/label"},
         "pos": {"description": "where the label sits, in percent of the way; omitted = 50, the middle", "type": "integer", "minimum": 5, "maximum": 95, "not": {"const": 50}}
       },
       "allOf": [
+        {"if": {"required": ["label2"]}, "then": {"required": ["label"]}},
         {"if": {"required": ["pos"]}, "then": {"required": ["label"]}},
         {"if": {"required": ["dash"]}, "then": {"not": {"required": ["dashed"]}}},
         {"if": {"required": ["double"]}, "then": {"allOf": [{"not": {"required": ["dashed"]}}, {"not": {"required": ["dash"]}}, {"not": {"required": ["starttip"]}}, {"not": {"required": ["endtip"]}}]}},

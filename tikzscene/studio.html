@@ -48,6 +48,7 @@ h1 b{color:var(--amber);font-weight:600}
 .toolbar{display:flex;gap:4px;align-items:center;background:var(--chrome);padding:4px;border-radius:10px;border:1px solid var(--line)}
 .tool{position:relative;min-width:54px;height:44px;padding:4px 5px 3px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;border:0;background:transparent;border-radius:7px;cursor:pointer;color:var(--ink-soft);transition:background .12s,color .12s;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .tool span{font-size:11px;line-height:14px}
+@media (min-width:821px) and (max-width:1480px){ .tool{min-width:46px;padding-left:3px;padding-right:3px} header #examples{max-width:124px} }
 .tool:hover{background:var(--hover);color:var(--ink)}
 .tool[aria-pressed=true]{background:var(--ink);color:var(--on-ink)}
 .tool[data-locked]{box-shadow:0 0 0 2px var(--amber)}
@@ -80,6 +81,7 @@ main{flex:1 1 auto;display:flex;min-height:0}
 .bend{fill:#B7791F;stroke:#fff;cursor:grab}
 .end{cursor:grab}
 .guide{stroke:#B7791F;fill:none;pointer-events:none}
+.pt{fill:#fff;stroke:#B7791F;pointer-events:none}
 .target{fill:#B7791F;fill-opacity:.12;stroke:#B7791F;pointer-events:none}
 .rubber{fill:#B7791F;fill-opacity:.06;stroke:#B7791F;stroke-dasharray:5 4;pointer-events:none}
 .lbl{pointer-events:none;white-space:pre}
@@ -187,6 +189,7 @@ dialog .actions{justify-content:flex-end;margin:0}
   header #examples{max-width:128px} header .btn{padding:0 9px} header .btn.icon{padding:0}
   .btn{min-height:38px}
   .toolbar{gap:2px;width:100%;max-width:440px;padding:4px 3px} .tool{flex:1 1 0;min-width:0;height:48px;padding:5px 0 4px}
+  .toolbar{flex-wrap:wrap} .tool{flex:1 0 18%}
   .hint[data-at=bottom]{bottom:52px;max-width:calc(100% - 24px)}
   input[type=text],select,.inline input{font-size:16px;height:36px}
   .grid{grid-template-columns:1fr 1fr;gap:9px 10px} .f{grid-template-columns:minmax(0,1fr)} .f .msg{grid-column:1}
@@ -205,7 +208,9 @@ dialog .actions{justify-content:flex-end;margin:0}
     <button class="tool" data-tool="ellipse" title="Ellipse (E). Double-click or Shift+E: stays on for several." aria-label="Ellipse"><svg class="i" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="6"/></svg><span>Ellipse</span></button>
     <button class="tool" data-tool="diamond" title="Diamond, for a decision (D). Double-click or Shift+D: stays on for several." aria-label="Diamond"><svg class="i" viewBox="0 0 24 24"><path d="M12 4.500L21 12l-9 7.500L3 12z"/></svg><span>Diamond</span></button>
     <button class="tool" data-tool="text" title="Text without a border (T). Double-click or Shift+T: stays on for several." aria-label="Text"><svg class="i" viewBox="0 0 24 24"><path d="M6 6h12M12 6v12M9.5 18h5"/></svg><span>Text</span></button>
-    <button class="tool" data-tool="edge" title="Arrow (G): drag from one shape to another. Double-click or Shift+G: stays on for several." aria-label="Edge"><svg class="i" viewBox="0 0 24 24"><circle cx="5.5" cy="18.5" r="2.2"/><path d="M7.5 16.5L19 5M12 5h7v7"/></svg><span>Arrow</span></button>
+    <button class="tool" data-tool="dot" title="Point (P): click for a dot, such as a vertex of a graph. Stays on for several; Esc ends it." aria-label="Point"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.4" fill="currentColor"/></svg><span>Point</span></button>
+    <button class="tool" data-tool="line" title="Line (L): drag from anywhere to anywhere. Or click, click, click for several segments. Double-click or Shift+L: stays on." aria-label="Line"><svg class="i" viewBox="0 0 24 24"><path d="M4 19L20 5"/></svg><span>Line</span></button>
+    <button class="tool" data-tool="edge" title="Arrow (G): drag from one shape to another, or to an empty place. Double-click or Shift+G: stays on for several." aria-label="Edge"><svg class="i" viewBox="0 0 24 24"><circle cx="5.5" cy="18.5" r="2.2"/><path d="M7.5 16.5L19 5M12 5h7v7"/></svg><span>Arrow</span></button>
   </div>
   <div class="group">
     <button class="btn icon" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg class="i" viewBox="0 0 24 24"><path d="M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3"/></svg></button>
@@ -300,7 +305,7 @@ const VERSION = 1;
 const HEADER = "% TikZ Studio v1 -- needs \\usetikzlibrary{arrows.meta,shapes.geometric}";
 const BEGIN = "\\begin{tikzpicture}[>=Stealth]";
 const END = "\\end{tikzpicture}";
-const SHAPES = ["rectangle", "circle", "ellipse", "diamond"];
+const SHAPES = ["rectangle", "circle", "ellipse", "diamond", "point"];
 const WIDTHS = ["ultra thin", "very thin", "semithick", "thick", "very thick", "ultra thick"];
 const ARROWS = ["->", "<-", "<->"];
 const TIPS = new Map([["to", "To"], ["latex", "Latex"], ["twoheads", "To[] To[]"], ["hookleft", "Hooks[left]"], ["hookright", "Hooks[right]"], ["bar", "Bar"], ["tail", "To[reversed]"], ["triangle", "Triangle[open]"], ["dot", "Circle"], ["ring", "Circle[open]"], ["half", "To[left]"]]);
@@ -310,7 +315,7 @@ const NAMED = new Map([["#000000", "black"], ["#FFFFFF", "white"]]);
 const NAMED_INV = new Map([["black", "#000000"], ["white", "#FFFFFF"]]);
 const NODE_KEYS = new Set(["id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill",
   "textcolor", "width", "rounded", "aspect", "label"]);
-const EDGE_KEYS = new Set(["from", "to", "arrow", "bend", "color", "width", "dashed", "dash", "double", "starttip", "endtip", "label", "pos"]);
+const EDGE_KEYS = new Set(["from", "to", "arrow", "bend", "color", "width", "dashed", "dash", "double", "starttip", "endtip", "label", "label2", "pos"]);
 const CURVE_LIMIT_PT = 1000, PT_PER_MM = 72.27 / 25.4;
 const CHAR_PT = 10.5, SEP_PT = 3.3333, LINE_PT = 12.0, EDGE_PT = 2.0;
 
@@ -403,6 +408,7 @@ function labelChars(label) {
 const BIG = { Large: 1.44, LARGE: 1.73, huge: 2.07, Huge: 2.49 };
 const labelBig = label => Math.max(1, ...[...label.matchAll(/\\(Large|LARGE|huge|Huge)(?![A-Za-z])/g)].map(m => BIG[m[1]]));
 function nodeExtentPt(n) {
+  if (n.shape === "point") return [0, 0];
   const sep = 2 * (has(n, "pad") ? n.pad : SEP_PT);
   let w = labelChars(n.label || "") * labelBig(n.label || "") * CHAR_PT + sep, h = LINE_PT + sep;
   if (n.shape === "ellipse") { w *= Math.sqrt(2); h *= Math.sqrt(2); }
@@ -444,6 +450,7 @@ function checkNode(p, w, n, ids, good) {
   } else ids.add(n.id);
   const before = p.length;
   if (!SHAPES.includes(n.shape)) p.push(w + ".shape: one of " + SHAPES.join(", "));
+  if (n.shape === "point" && Object.keys(n).length > 4) p.push(w + ": a point has a name and a place, nothing else");
   for (const f of ["x", "y"]) checkInt(p, w + "." + f, n[f], -XY_MAX, XY_MAX);
   for (const f of ["minw", "minh"]) if (has(n, f)) checkInt(p, w + "." + f, n[f], 1, SIZE_MAX);
   if (has(n, "pad")) checkInt(p, w + ".pad", n.pad, 0, PAD_MAX);
@@ -506,6 +513,10 @@ function checkEdge(p, w, e, ids, good) {
     if (!ARROWS.includes(e.arrow) || !e.arrow.includes(sign)) p.push(w + "." + f + ": 'arrow' has no tip at this end");
   }
   if (has(e, "label")) checkLabel(p, w + ".label", e.label);
+  if (has(e, "label2")) {
+    checkLabel(p, w + ".label2", e.label2);
+    if (!has(e, "label")) p.push(w + ".label2: needs 'label' -- it is the text on the other side");
+  }
   if (has(e, "pos")) {
     checkInt(p, w + ".pos", e.pos, ...POS);
     if (e.pos === 50) p.push(w + ".pos: 50 is the middle, the default -- omit the field");
@@ -551,11 +562,15 @@ function toTikz(scene) {
   return [HEADER, BEGIN,
     ...custom.map(c => "  \\definecolor{" + colorName(c) + "}{HTML}{" + c.slice(1) + "}"),
     ...scene.nodes.map(n => "  " + nodeTikz(n)),
-    ...scene.edges.map(e => "  " + edgeTikz(e)),
+    ...scene.edges.map(e => "  " + edgeTikz(e, pointIds(scene.nodes))),
     END].join("\n") + "\n";
 }
 const bracket = opts => opts.length ? "[" + opts.join(", ") + "]" : "";
+const pointIds = nodes => new Set(nodes.filter(n => n.shape === "point").map(n => n.id));
+/* Lines that meet in a point: round ends close the corner between them. */
+const roundEnds = (e, points) => (points.has(e.from) || points.has(e.to)) && !(e.dashed || has(e, "dash") || e.double);
 function nodeTikz(n) {
+  if (n.shape === "point") return "\\coordinate (" + n.id + ") at (" + mmToCm(n.x) + "," + mmToCm(n.y) + ");";
   const o = [];
   if (n.shape !== "rectangle") o.push(n.shape);
   if (has(n, "aspect")) o.push("aspect=" + mmToCm(n.aspect));             // tenths, as with lengths
@@ -578,7 +593,7 @@ function tipsTikz(e) {
   const name = (f, sign) => !e.arrow.includes(sign) ? "" : "{" + (TIPS.get(e[f]) || (e.double ? "Implies" : "Stealth")) + "}";
   return name("starttip", "<") + "-" + name("endtip", ">");
 }
-function edgeTikz(e) {
+function edgeTikz(e, points) {
   const o = [];
   if (has(e, "arrow")) o.push(tipsTikz(e));
   if (has(e, "color")) o.push("draw=" + colorName(e.color));
@@ -586,8 +601,11 @@ function edgeTikz(e) {
   if (e.dashed) o.push("dashed");
   if (has(e, "dash")) o.push(e.dash);
   if (e.double) o.push("double");
+  if (roundEnds(e, points)) o.push("line cap=round");
   const conn = !has(e, "bend") ? "--" : e.bend > 0 ? "to[bend left=" + e.bend + "]" : "to[bend right=" + -e.bend + "]";
-  const label = has(e, "label") ? " node[" + (has(e, "pos") ? "pos=" + percent(e.pos) : "midway") + ", auto] {" + e.label + "}" : "";
+  const where = has(e, "pos") ? "pos=" + percent(e.pos) : "midway";
+  const label = (has(e, "label") ? " node[" + where + ", auto] {" + e.label + "}" : "")
+    + (has(e, "label2") ? " node[" + where + ", auto, swap] {" + e.label2 + "}" : "");
   return "\\draw" + bracket(o) + " (" + e.from + ") " + conn + label + " (" + e.to + ");";
 }
 function wrapDocument(tikz) {
@@ -599,6 +617,8 @@ function wrapDocument(tikz) {
 const COLOUR_RE = /^\\definecolor\{c([0-9A-F]{6})\}\{HTML\}\{([0-9A-F]{6})\}$/;
 const NODE_RE = /^\\node(?:\[([^\]]*)\])? \(([a-z][a-z0-9]*)\) at \((-?\p{Nd}+(?:\.\p{Nd}+)?),(-?\p{Nd}+(?:\.\p{Nd}+)?)\) (?=\{)/u;
 const DRAW_RE = /^\\draw(?:\[((?:[^\]{}]|\{[^{}]*\})*)\])? \(([a-z][a-z0-9]*)\) (?:--|to\[bend (left|right)=(\p{Nd}+)\])/u;
+const POINT_RE = /^\\coordinate \(([a-z][a-z0-9]*)\) at \((-?\p{Nd}+(?:\.\p{Nd}+)?),(-?\p{Nd}+(?:\.\p{Nd}+)?)\);$/u;
+const SWAPPED = /^ node\[(?:midway|pos=0\.([0-9]{1,2})), auto, swap\] /;
 const TIPS_RE = /^(?:\{([^{}]*)\})?-(?:\{([^{}]*)\})?$/;
 const TIP_NAMES = new Map([...TIPS].map(([name, tikz]) => [tikz, name]));
 const TARGET_RE = /^ \(([a-z][a-z0-9]*)\);$/;
@@ -623,9 +643,17 @@ function fromTikz(src) {
         inOrder(stage <= 1, s);
         stage = 1;
         nodes.push(parseNode(s, defined));
+      } else if (s.startsWith("\\coordinate")) {
+        inOrder(stage <= 1, s);
+        stage = 1;
+        const m = POINT_RE.exec(s);
+        if (!m) throw new NotOurDialect("not a TikZ Studio point: " + s);
+        nodes.push({ id: m[1], shape: "point", x: parseMm(m[2]), y: parseMm(m[3]) });
       } else if (s.startsWith("\\draw")) {
         stage = 2;
-        edges.push(parseEdge(s, defined));
+        const { e, rounded } = parseEdge(s, defined);
+        if (rounded !== roundEnds(e, pointIds(nodes))) throw new NotOurDialect("line cap=round belongs to plain lines at a point, and only there: " + s);
+        edges.push(e);
       } else throw new NotOurDialect("unexpected line: " + s);
     } catch (err) {
       err.line = no;                                     // extra to Python: for the editor
@@ -704,6 +732,14 @@ function parseEdge(s, defined) {
     if (!label) throw new NotOurDialect("empty edge label");
     rest = rest.slice(j);
   }
+  const at2 = at && SWAPPED.exec(rest);
+  let label2;
+  if (at2) {
+    if (at2[1] !== at[1]) throw new NotOurDialect("the two texts of a line sit at one place");
+    [label2, j] = parseGroup(rest, at2[0].length);
+    if (!label2) throw new NotOurDialect("empty edge label");
+    rest = rest.slice(j);
+  }
   const t = TARGET_RE.exec(rest);
   if (!t) throw new NotOurDialect("unexpected edge ending: " + quote(rest));
   const e = { from: m[2], to: t[1] };
@@ -711,13 +747,14 @@ function parseEdge(s, defined) {
     const deg = Number(asciiDigits(m[4]));
     e.bend = m[3] === "left" || deg === 0 ? deg : -deg;
   }
-  let tips = null;
+  let tips = null, rounded = false;
   for (const o of splitOptions(m[1])) {
     if (ARROWS.includes(o)) e.arrow = o;
     else if (o.startsWith("draw=")) e.color = parseColour(o.slice(5), defined);
     else if (WIDTHS.includes(o)) e.width = o;
     else if (o === "dashed") e.dashed = true;
     else if (DASHES.includes(o)) e.dash = o;
+    else if (o === "line cap=round") rounded = true;
     else if (o === "double") e.double = true;
     else if (TIPS_RE.test(o) && o !== "-") tips = TIPS_RE.exec(o).slice(1);
     else throw new NotOurDialect("unknown edge option " + quote(o));
@@ -733,7 +770,8 @@ function parseEdge(s, defined) {
   if (e.double && has(e, "arrow") && !tips) throw new NotOurDialect("a double line needs the tip {Implies}");
   if (label !== undefined) e.label = label;
   if (at && at[1]) e.pos = Number(at[1].padEnd(2, "0"));
-  return e;
+  if (label2) e.label2 = label2;
+  return { e, rounded };
 }
 /* END CORE */
 
@@ -1187,6 +1225,7 @@ const lineWidthPt = o => LINE_WIDTH[o.width || "thin"];
 /* Half width and height of the drawn outline: the minimum size, or the label
    plus inner sep, whichever is larger (pgfmoduleshapes, shapes.geometric). */
 function halfSize(n, ignoreMinimum) {
+  if (n.shape === "point") return { hw: 0, hh: 0 };
   const L = layoutLabel(n.label), sep = has(n, "pad") ? n.pad : INNER_SEP;
   let hw = (L.w / 2 + sep) * PT, hh = ((L.h + L.d) / 2 + sep) * PT;
   const mw = ignoreMinimum ? 0 : (n.minw || 0) / 2, mh = ignoreMinimum ? 0 : (n.minh || 0) / 2;
@@ -1202,6 +1241,7 @@ function halfSize(n, ignoreMinimum) {
 /* Where the ray from the node's centre in direction (dx, dy) leaves it.
    Edges stop at the outer border: half a line width outside the outline. */
 function borderPoint(n, dx, dy) {
+  if (n.shape === "point") return { x: n.x, y: n.y };
   const { hw, hh } = halfSize(n), sep = lineWidthPt(n) / 2 * PT;
   const a = hw + sep, b = hh + sep, len = Math.hypot(dx, dy);
   if (len < 1e-9) return { x: n.x, y: n.y + b };
@@ -1309,17 +1349,17 @@ function edgeGeometry(e, a, b) {
   };
   if (e.arrow === "->" || e.arrow === "<->") cut("p3", c.p2 || c.p0);
   if (e.arrow === "<-" || e.arrow === "<->") cut("p0", c.p1 || c.p3);
-  let label = null;
-  if (e.label) {                                      // `auto`: \tikz@auto@anchor
-    const t = (e.pos || 50) / 100, [tx, ty] = tangent(c, t), m = curvePoint(c, t), L = layoutLabel(e.label);
+  const place = (text, side) => {                                      // `auto`: \tikz@auto@anchor
+    const t = (e.pos || 50) / 100, [tx, ty] = tangent(c, t).map(v => v * side), m = curvePoint(c, t), L = layoutLabel(text);
     const hw = (L.w / 2 + INNER_SEP + lw / 2) * PT, hh = ((L.h + L.d) / 2 + INNER_SEP + lw / 2) * PT;
     let sx, sy;                                       // which way the label moves off the line
     if (tx > 0.05) { sy = 1; sx = ty > 0.05 ? -1 : ty < -0.05 ? 1 : 0; }
     else if (tx < -0.05) { sy = -1; sx = ty > 0.05 ? -1 : ty < -0.05 ? 1 : 0; }
     else { sy = 0; sx = ty > 0 ? -1 : 1; }
-    label = { x: m.x + sx * hw, y: m.y + sy * hh, hw, hh, box: L };
-  }
-  return { curve: c, line, tips, marks, label, mid: curvePoint(c, 0.5) };
+    return { x: m.x + sx * hw, y: m.y + sy * hh, hw, hh, box: L };
+  };
+  const label = e.label ? place(e.label, 1) : null, label2 = e.label2 ? place(e.label2, -1) : null;
+  return { curve: c, line, tips, marks, label, label2, mid: curvePoint(c, 0.5) };
 }
 
 /* ===================== state ===================== */
@@ -1360,6 +1400,7 @@ function pushUndo(before, text) {
    scene. Commits with the same tag in quick succession are one undo step. */
 /* Fields that say more about something that is no longer there. */
 function tidyEdge(e) {
+  if (e.label2 && !e.label) { e.label = e.label2; delete e.label2; otherSide(e); }       // it stays on its side
   if (!has(e, "label")) delete e.pos;
   if (e.double || !/</.test(e.arrow)) delete e.starttip;
   if (e.double || !/>/.test(e.arrow)) delete e.endtip;
@@ -1403,9 +1444,9 @@ function select(nodes, edges) {
   selEdges = new Set(edges || []);
   render();
 }
-function freshIds(s, count) {
+function freshIds(s, count, letter = "n") {
   const used = new Set(s.nodes.map(n => n.id)), out = [];
-  for (let k = 1; out.length < count; k++) if (!used.has("n" + k)) out.push("n" + k);
+  for (let k = 1; out.length < count; k++) if (!used.has(letter + k)) out.push(letter + k);
   return out;
 }
 let toastTimer = 0;
@@ -1456,6 +1497,7 @@ function drawLabel(box, x, y, color, parent, back) {
   return g;
 }
 function outline(n, grow, attrs, parent) {
+  if (n.shape === "point") return el("circle", { cx: X(n.x), cy: Y(n.y), r: px(6), ...attrs }, parent);
   const { hw, hh } = halfSize(n), w = hw + grow, h = hh + grow;
   if (n.shape === "diamond") {             // TikZ draws it 0.41 outer sep inside its size
     const inset = 0.4142 * lineWidthPt(n) / 2 * PT, a = w - inset, b = h - inset;
@@ -1489,11 +1531,13 @@ function renderCanvas() {
     const g = el("g", { class: "node", "data-node": n.id, "data-key": "n:" + n.id, tabindex: 0, role: "button",
       "aria-pressed": picked, "aria-label": n.shape + " " + n.id + (n.label ? ", " + n.label : "") }, world);
     outline(n, 0, { class: "hit", fill: "transparent", stroke: "transparent", "stroke-width": px(8) }, g);
-    if (n.draw || n.fill) outline(n, 0, { class: "shape", fill: n.fill || "none", stroke: n.draw || "none", "stroke-width": stroke(n) }, g);
+    if (n.shape === "point") el("circle", { class: "pt", cx: X(n.x), cy: Y(n.y), r: px(2.5), "stroke-width": px(1.2) }, g);
+    else if (n.draw || n.fill) outline(n, 0, { class: "shape", fill: n.fill || "none", stroke: n.draw || "none", "stroke-width": stroke(n) }, g);
     else if (!n.label || picked) outline(n, 0, { class: "ghost", "stroke-width": px(1) }, g);
     if (n.label) drawLabel(layoutLabel(n.label), n.x, n.y, n.textcolor || "#000000", g, n.fill);
     outline(n, 4 / (PX * view.z), { class: "focus", "stroke-width": px(3) }, g);
   }
+  const points = pointIds(scene.nodes);
   scene.edges.forEach((e, k) => {
     const g = el("g", { class: "edge", "data-edge": k, "data-key": "e:" + k, tabindex: 0, role: "button",
       "aria-pressed": selEdges.has(k), "aria-label": "edge from " + e.from + " to " + e.to + (e.label ? ", " + e.label : "") }, world);
@@ -1504,14 +1548,14 @@ function renderCanvas() {
     el("path", { d: full, fill: "none", stroke: "transparent", "stroke-width": px(14) }, g);
     const w = lineWidthPt(e), dash = e.dashed ? [3, 3] : { "densely dashed": [3, 2], dotted: [w, 2], "densely dotted": [w, 1], dashdotted: [3, 2, w, 2] }[e.dash];
     el("path", { d: pathOf(q.line), class: "line", fill: "none", stroke: color, "stroke-width": e.double ? f3((2 * w + DOUBLE_GAP) * PT * PX) : stroke(e),
-      "data-w": e.double ? 2 * w + DOUBLE_GAP : null, "stroke-dasharray": dash ? dash.map(v => f3(v * PT * PX)).join(" ") : null }, g);
+      "data-w": e.double ? 2 * w + DOUBLE_GAP : null, "stroke-dasharray": dash ? dash.map(v => f3(v * PT * PX)).join(" ") : null, "stroke-linecap": roundEnds(e, points) ? "round" : null }, g);
     if (e.double) el("path", { d: pathOf(q.line), class: "line", fill: "none", stroke: "#FFFFFF", "stroke-width": f3(DOUBLE_GAP * PT * PX), "data-w": DOUBLE_GAP }, g);
     for (const m of q.marks) el("path", { class: "tip", d: m.d, transform: "translate(" + X(m.at.x) + " " + Y(m.at.y) + ") rotate(" + f3(m.angle) + ")",
       fill: m.fill || color, stroke: color, "stroke-width": f3(m.width * PT * PX), "stroke-linecap": m.cap, "stroke-linejoin": m.join, "stroke-miterlimit": m.join === "miter" ? 10 : null }, g);
     for (const tip of q.tips) el("polygon", { class: "tip", points: tip.map(p => X(p.x) + "," + Y(p.y)).join(" "), fill: color }, g);
-    if (q.label) {
-      el("rect", { x: X(q.label.x - q.label.hw), y: Y(q.label.y + q.label.hh), width: X(2 * q.label.hw), height: X(2 * q.label.hh), fill: "transparent" }, g);
-      drawLabel(q.label.box, q.label.x, q.label.y, "#000000", g);
+    for (const l of [q.label, q.label2]) if (l) {
+      el("rect", { x: X(l.x - l.hw), y: Y(l.y + l.hh), width: X(2 * l.hw), height: X(2 * l.hh), fill: "transparent" }, g);
+      drawLabel(l.box, l.x, l.y, "#000000", g);
     }
   });
   renderOverlay(world);
@@ -1528,7 +1572,7 @@ function renderOverlay(world) {
   for (const n of scene.nodes) if (selNodes.has(n.id)) {
     const { hw, hh } = halfSize(n), pad = 4 / (PX * view.z);
     el("rect", { class: "sel", x: X(n.x - hw - pad), y: Y(n.y + hh + pad), width: X(2 * (hw + pad)), height: X(2 * (hh + pad)), "stroke-width": px(1.5), style: "stroke-dasharray:" + px(5) + " " + px(4) }, g);
-    if (!handles || selNodes.size > 1 || selEdges.size) continue;
+    if (!handles || n.shape === "point" || selNodes.size > 1 || selEdges.size) continue;
     const spots = [["nw", -1, 1], ["ne", 1, 1], ["sw", -1, -1], ["se", 1, -1]];
     if (n.shape !== "circle") {
       if (hw * PX * view.z > 26) spots.push(["n", 0, 1], ["s", 0, -1]);
@@ -1562,7 +1606,7 @@ function renderOverlay(world) {
 function render() {
   selNodes = new Set([...selNodes].filter(id => nodeById(id)));
   selEdges = new Set([...selEdges].filter(k => k < scene.edges.length));
-  if (pendingFrom && !nodeById(pendingFrom)) pendingFrom = null;
+  if (pendingFrom && !isObject(pendingFrom) && !nodeById(pendingFrom)) pendingFrom = null;
   renderCanvas();
   showClashes();
   renderInspector();
@@ -1594,7 +1638,7 @@ function sceneBox() {
   for (const e of scene.edges) {
     const q = edgeGeometry(e, nodeById(e.from), nodeById(e.to));
     add(q.mid.x, q.mid.y, 0, 0);
-    if (q.label) add(q.label.x, q.label.y, q.label.hw, q.label.hh);
+    for (const l of [q.label, q.label2]) if (l) add(l.x, l.y, l.hw, l.hh);
   }
   return xs.length ? { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) } : { x0: -40, x1: 40, y0: -30, y1: 30 };
 }
@@ -1640,7 +1684,8 @@ function findClashes(s) {
   const lines = s.edges.map((e, k) => {
     const q = edgeGeometry(e, nodeById(e.from, s), nodeById(e.to, s)), dots = [];
     for (let i = 1; i < 60; i++) dots.push(curvePoint(q.curve, i / 60));
-    return { e, k, dots, text: q.label && textRegion(q.label.x, q.label.y, e.label) };
+    const texts = [[q.label, e.label], [q.label2, e.label2]].filter(l => l[0]).map(([l, t]) => textRegion(l.x, l.y, t));
+    return { e, k, dots, texts };
   });
   parts.forEach((a, i) => parts.slice(i + 1).forEach(b => {
     if (covers(Object.assign(Object.create(a.body), { text: a.text }), b)) out.push({ nodes: [a.n.id, b.n.id], edges: [] });
@@ -1648,14 +1693,14 @@ function findClashes(s) {
   for (const l of lines) {
     const { e, k } = l, ends = [e.from, e.to].map(id => nodeById(id, s));
     for (const p of parts) {
-      if (l.text && covers(l.text, p)) out.push({ nodes: [p.n.id], edges: [k], label: k });
+      if (l.texts.some(t => covers(t, p))) out.push({ nodes: [p.n.id], edges: [k], label: k });
       if (e.from === p.n.id || e.to === p.n.id) continue;
       const area = ends.some(p.body.has) ? p.text : p.body;                           // an end inside: a frame
       if (area && l.dots.some(area.has)) out.push({ nodes: [p.n.id], edges: [k] });
     }
     for (const o of lines) {
-      if (o.k > k && touches(l.text, o.text)) out.push({ nodes: [], edges: [k, o.k], label: k, other: o.k });
-      if (o.k !== k && l.text && o.dots.some(l.text.has)) out.push({ nodes: [], edges: [k, o.k], label: k });
+      if (o.k > k && l.texts.some(t => o.texts.some(u => touches(t, u)))) out.push({ nodes: [], edges: [k, o.k], label: k, other: o.k });
+      if (o.k !== k && l.texts.some(t => o.dots.some(t.has))) out.push({ nodes: [], edges: [k, o.k], label: k });
     }
   }
   return out;
@@ -1691,7 +1736,7 @@ const clampXY = v => Math.max(-XY_MAX, Math.min(XY_MAX, v));
 function hitNode(p, except, exact) {          // topmost node under p; small nodes get some tolerance
   const tol = 5 / (PX * view.z);
   for (const n of [...scene.nodes].reverse()) {
-    if (n.id === except) continue;
+    if (n.id === except || Array.isArray(except) && except.includes(n.id)) continue;
     const { hw, hh } = halfSize(n), slack = exact && Math.max(hw, hh) > tol ? 0 : tol;   // a dot always gets it
     const dx = Math.abs(p.x - n.x) / (hw + slack), dy = Math.abs(p.y - n.y) / (hh + slack);
     if (n.shape === "rectangle" ? dx <= 1 && dy <= 1 : n.shape === "diamond" ? dx + dy <= 1 : dx * dx + dy * dy <= 1) return n.id;
@@ -1708,11 +1753,12 @@ function nodeUnderEdge(p, e) {
 }
 /* The words themselves, not the free space around them: what lies there stays in reach. */
 function labelUnder(p, k) {
-  const e = scene.edges[k], l = edgeGeometry(e, nodeById(e.from), nodeById(e.to)).label, sep = INNER_SEP / 2 * PT;
-  return l && Math.abs(p.x - l.x) <= l.hw - sep && Math.abs(p.y - l.y) <= l.hh - sep ? l : null;
+  const e = scene.edges[k], q = edgeGeometry(e, nodeById(e.from), nodeById(e.to)), sep = INNER_SEP / 2 * PT;
+  const on = l => l && Math.abs(p.x - l.x) <= l.hw - sep && Math.abs(p.y - l.y) <= l.hh - sep;
+  return on(q.label) ? q.label : on(q.label2) ? { ...q.label2, second: true } : null;
 }
 /* A label slides along its line and changes over to the other side with the mouse. */
-function slideLabel(s, e, at, step) {
+function slideLabel(s, e, at, step, second) {
   const c = edgeCurve(nodeById(e.from, s), nodeById(e.to, s), e.bend);
   let best = 50, dist = Infinity;
   for (let v = POS[0]; v <= POS[1]; v += step) {
@@ -1721,7 +1767,7 @@ function slideLabel(s, e, at, step) {
   }
   const m = curvePoint(c, best / 100), [tx, ty] = tangent(c, best / 100);
   setOrDrop(e, "pos", best === 50 ? 0 : best);
-  if (tx * (at.y - m.y) - ty * (at.x - m.x) < -1) otherSide(e);
+  if ((tx * (at.y - m.y) - ty * (at.x - m.x)) * (second ? -1 : 1) < -1) otherSide(e);
 }
 /* Apply `change` to the scene as it was when the gesture began. */
 function live(change) {
@@ -1787,8 +1833,8 @@ canvas.addEventListener("pointerdown", ev => {
     else startGesture({ type: "resize", id: [...selNodes][0], handle: name }, ev);
     return;
   }
-  if (tool === "edge") {
-    startGesture({ type: "link", from_: hitNode(p) }, ev);
+  if (lineTool()) {
+    startGesture({ type: "link", from_: hitNode(p) || placeAt(p, step) }, ev);
     return;
   }
   if (tool !== "select") {
@@ -1800,7 +1846,7 @@ canvas.addEventListener("pointerdown", ev => {
   const under = !hit ? hitNode(p, null, true) : hit.getAttribute("data-node") || (ev.target.tagName === "path" && nodeUnderEdge(p, scene.edges[hit.getAttribute("data-edge")]));
   const k = hit && hit.getAttribute("data-edge"), text = k !== null && tool === "select" && !ev.shiftKey && labelUnder(p, k);
   if (text) {
-    startGesture({ type: "label", edge: Number(k), dx: text.x - p.x, dy: text.y - p.y }, ev);
+    startGesture({ type: "label", edge: Number(k), dx: text.x - p.x, dy: text.y - p.y, second: text.second }, ev);
     select([], [Number(k)]);
   } else if (under) {
     const id = under, was = selNodes.has(id);
@@ -1844,6 +1890,7 @@ canvas.addEventListener("pointermove", ev => {
       const m = Math.max(Math.abs(g.cur.x - g.start.x), Math.abs(g.cur.y - g.start.y));
       g.cur = { x: g.start.x + (g.cur.x < g.start.x ? -m : m), y: g.start.y + (g.cur.y < g.start.y ? -m : m) };
     }
+    if (tool === "dot") { readout("(" + mmToCm(g.cur.x) + ", " + mmToCm(g.cur.y) + ")", g.cur.x, g.cur.y); return; }
     overlay = { box: [g.start, g.cur], round: tool === "circle" || tool === "ellipse", diamond: tool === "diamond", corners: tool === "rounded" };
     renderCanvas();
     readout(mmToCm(Math.abs(g.cur.x - g.start.x)) + " × " + mmToCm(Math.abs(g.cur.y - g.start.y)) + " cm", (g.start.x + g.cur.x) / 2, Math.max(g.start.y, g.cur.y));
@@ -1853,18 +1900,24 @@ canvas.addEventListener("pointermove", ev => {
     const e = scene.edges[g.edge], m = edgeGeometry(e, nodeById(e.from), nodeById(e.to)).mid;
     readout(e.bend ? "bend " + (e.bend > 0 ? "left " : "right ") + Math.abs(e.bend) + "°" : "straight", m.x, m.y);
   } else if (g.type === "label") {
-    live(s => slideLabel(s, s.edges[g.edge], { x: p.x + g.dx, y: p.y + g.dy }, step));
+    live(s => slideLabel(s, s.edges[g.edge], { x: p.x + g.dx, y: p.y + g.dy }, step, g.second));
     const e = scene.edges[g.edge], l = edgeGeometry(e, nodeById(e.from), nodeById(e.to)).label;
     readout(e.pos ? e.pos + " % of the way" : "in the middle", l.x, l.y + l.hh);
   } else if (g.type === "end") {
     const e = scene.edges[g.edge], other = nodeById(e[g.end === "from" ? "to" : "from"]);
-    const id = hitNode(p, other.id);
+    const own = nodeById(e[g.end], JSON.parse(g.base)), id = hitNode(p, own.shape === "point" ? [other.id, own.id] : other.id);
+    if (own.shape === "point") {                            // a free end goes with the mouse, and its other lines too
+      const to = id ? own : placeAt(p, step);
+      live(s => { const n = nodeById(own.id, s); n.x = to.x; n.y = to.y; });
+      if (id) { overlay = { target: id }; renderCanvas(); } else { overlay = {}; readout("(" + mmToCm(to.x) + ", " + mmToCm(to.y) + ")", to.x, to.y); }
+      return;
+    }
     overlay = { target: id, link: [borderPoint(other, p.x - other.x, p.y - other.y), p] };
     renderCanvas();
   } else if (g.type === "link") {
-    if (!g.from_) return;
-    const a = nodeById(g.from_);
-    overlay = { target: hitNode(p, g.from_), link: [borderPoint(a, p.x - a.x, p.y - a.y), p] };
+    const a = endOf(g.from_), hit = hitNode(p, g.from_), b = hit ? p : placeAt(p, step);
+    overlay = { target: hit, link: [borderPoint(a, b.x - a.x, b.y - a.y), b] };
+    if (!hit) readout("(" + mmToCm(b.x) + ", " + mmToCm(b.y) + ")", b.x, b.y);
     renderCanvas();
   } else if (g.type === "marquee") {
     overlay = { box: [g.start, p] };
@@ -1888,22 +1941,25 @@ function finishPointer(ev) {
   const p = toMm(ev);
   if (g.type === "create") { gesture = null; overlay = {}; $("readout").hidden = true; createNode(g); return; }
   if (g.type === "link") {
-    const target = hitNode(p, g.from_);
+    const target = hitNode(p, g.from_) || placeAt(p, stepOf(ev));
     const pair = g.moved ? [g.from_, target] : [pendingFrom, g.from_];
-    gesture = null; overlay = {};
-    if (pair[0] && pair[1] && pair[0] !== pair[1]) { pendingFrom = null; connect(pair[0], pair[1]); }
-    else {
+    gesture = null; overlay = {}; $("readout").hidden = true;
+    if (pair[0] && apart(pair[0], pair[1])) {
+      const on = !g.moved && isObject(pair[1]);            // clicked on empty paper: the next segment starts there
+      pendingFrom = null;
+      connect(pair[0], pair[1], on);
+    } else {
       pendingFrom = g.moved ? null : g.from_;
-      if (pendingFrom) overlay = { target: pendingFrom };            // the hint line says what is next
-      else if (scene.nodes.length < 2) toast("An arrow joins two shapes: draw them first.");
-      else if (g.moved) toast("An arrow starts on one shape and ends on another.");
+      if (pendingFrom) markPending();                       // the hint line says what is next
       renderCanvas();
     }
     return;
   }
   if (g.type === "end" && g.moved) {
-    const e = scene.edges[g.edge], other = e[g.end === "from" ? "to" : "from"], id = hitNode(p, other);
-    if (id) live(s => { s.edges[g.edge][g.end] = id; });
+    const e = scene.edges[g.edge], other = e[g.end === "from" ? "to" : "from"], mine = nodeById(e[g.end]);
+    const id = hitNode(p, mine.shape === "point" ? [other, mine.id] : other);
+    if (mine.shape !== "point") live(s => { s.edges[g.edge][g.end] = id || pointFor(s, placeAt(p, stepOf(ev))); });
+    else if (id) live(s => { s.edges[g.edge][g.end] = id; dropUnused(s, JSON.parse(g.base)); });
   }
   if (g.type === "move" && !g.moved) {
     if (g.toggle) selNodes.delete(g.id);
@@ -2006,6 +2062,11 @@ function nearestBend(s, e, p, step) {
 }
 const WIDE = 20;                       // a new diamond is twice as wide as high: texts are
 function createNode(g) {
+  if (tool === "dot") {
+    const [id] = freshIds(scene, 1);
+    if (commitOrToast(s => s.nodes.push({ id, shape: "circle", x: g.cur.x, y: g.cur.y, minw: 2, minh: 2, pad: 0, fill: "#000000" }))) select([id]);
+    return;
+  }
   const click = !g.moved || (Math.abs(g.cur.x - g.start.x) < 2 && Math.abs(g.cur.y - g.start.y) < 2);
   const shape = tool === "text" || tool === "rounded" ? "rectangle" : tool, [id] = freshIds(scene, 1);
   const n = { id, shape, x: g.start.x, y: g.start.y };
@@ -2029,18 +2090,42 @@ function createNode(g) {
   select([id]);
   if (!locked) openInline();                               // what is typed now is its text, not a shortcut
 }
-function connect(from, to) {
-  if (commitOrToast(s => s.edges.push({ from, to, arrow: "->" }))) {
-    if (tool === "edge") learn("edge");
-    if (!locked) setTool("select");
-    select([], [scene.edges.length - 1]);
-  }
+const lineTool = () => tool === "edge" || tool === "line";
+const placeAt = (p, step) => ({ x: clampXY(snapTo(p.x, step)), y: clampXY(snapTo(p.y, step)) });
+/* An end of a new line: the id of a node, or a free place that becomes a point. */
+const endOf = end => isObject(end) ? { shape: "point", ...end } : nodeById(end);
+const apart = (a, b) => isObject(a) && isObject(b) ? a.x !== b.x || a.y !== b.y : a !== b;
+function markPending() {
+  if (!isObject(pendingFrom)) { overlay = { target: pendingFrom }; return; }
+  const { x, y } = pendingFrom, r = 3 / (PX * view.z);
+  overlay = { box: [{ x: x - r, y: y - r }, { x: x + r, y: y + r }], round: true };
+}
+function pointFor(s, end) {
+  if (!isObject(end)) return end;
+  const old = s.nodes.find(n => n.shape === "point" && n.x === end.x && n.y === end.y);
+  if (old) return old.id;
+  const [id] = freshIds(s, 1, "p");
+  s.nodes.push({ id, shape: "point", x: end.x, y: end.y });
+  return id;
+}
+function connect(from, to, goOn) {
+  let last;
+  const ok = commitOrToast(s => {
+    const a = pointFor(s, from), b = last = pointFor(s, to);
+    s.edges.push(tool === "line" ? { from: a, to: b } : { from: a, to: b, arrow: "->" });
+  });
+  if (!ok) return;
+  if (tool === "edge") learn("edge");
+  if (tool === "line") learn("line");
+  if (goOn) { select(); pendingFrom = last; markPending(); renderCanvas(); return; }
+  if (!locked) setTool("select");
+  select([], [scene.edges.length - 1]);
 }
 function setTool(t, lock) {
   tool = t;
   if (locked && !lock) learn("lock");
   locked = !!lock && t !== "select";
-  if (t !== "edge") pendingFrom = null;
+  if (!lineTool()) pendingFrom = null;
   if (!gesture) overlay = {};
   for (const b of $("tools").querySelectorAll("[data-tool]")) {
     const on = b.getAttribute("data-tool") === t;
@@ -2064,13 +2149,16 @@ const touch = matchMedia("(pointer:coarse)");
 const words = t => touch.matches ? t.replace(/ouble-click/g, "ouble-tap").replace(/\bclick/g, "tap") : t;
 function hintNow() {                          // [what it teaches, text]; null teaches nothing and always shows
   if (!$("inline").hidden) return ["label", "Enter keeps the text, Esc cancels"];
-  if (tool === "edge" && pendingFrom) return [null, "Now click the shape the arrow should lead to"];
-  if (locked) return ["lock", (tool === "edge" ? "Draw several arrows" : tool === "text" ? "Place several texts" : "Draw several shapes") + (touch.matches ? ", then tap Select" : ", then press Esc")];
-  if (tool === "edge") return ["edge", scene.nodes.length < 2 ? "Draw two shapes first, then join them with an arrow" : "Drag from one shape to another"];
+  if (lineTool() && pendingFrom) return [null, "Now click where it should lead: a shape or an empty place" + (touch.matches ? "" : ". Esc ends it")];
+  if (tool === "dot") return [null, "Click for a point" + (touch.matches ? "; tap Select when done" : "; Esc when done")];
+  if (locked) return ["lock", (lineTool() ? "Draw several lines" : tool === "text" ? "Place several texts" : "Draw several shapes") + (touch.matches ? ", then tap Select" : ", then press Esc")];
+  if (tool === "edge") return ["edge", "Drag from one shape to another, or to an empty place"];
+  if (tool === "line") return ["line", "Drag a line, or click, click, click for several segments"];
   if (tool === "text") return ["text", "Click where the text should go"];
   if (tool !== "select") return ["shape", "Drag to draw, or click for a standard size"];
   if (selEdges.size === 1 && !selNodes.size && scene.edges[[...selEdges][0]].label) return ["edgepos", "Drag the text to move it along the arrow or to its other side"];
   if (selEdges.size === 1 && !selNodes.size) return ["edgelabel", "Double-click to label the arrow, pull its dot to bend it"];
+  if (selNodes.size === 1 && !selEdges.size && nodeById([...selNodes][0]).shape === "point") return ["point", "Drag the point: its lines follow"];
   if (selNodes.size === 1 && !selEdges.size) return ["label", nodeById([...selNodes][0]).label ? "Double-click to change the text" : "Double-click to write in it"];
   if (scene.nodes.length && !selNodes.size && !selEdges.size) return ["label", "Double-click a shape to write in it"];
   return null;
@@ -2101,7 +2189,7 @@ function showHint() {
 let inlineFor = null;
 function openInline() {
   const id = [...selNodes][0], k = [...selEdges][0], node = id && nodeById(id), edge = scene.edges[k];
-  if (!node && !edge) return;
+  if (!node && !edge || node && node.shape === "point") return;
   inlineFor = node ? { id } : { k };
   const q = node ? node : edgeGeometry(edge, nodeById(edge.from), nodeById(edge.to)), at = node ? node : q.label || q.mid;
   const box = $("inline"), input = box.querySelector("input");
@@ -2139,6 +2227,11 @@ const oneLine = s => s.replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]+/g, " ");
 const typedLabel = s => oneLine(s).replace(/\\[^]|[%#&]/g, m => m.length > 1 ? m : "\\" + m);
 
 /* ===================== commands ===================== */
+/* A point that lost its last line is of no use, and nobody would see it in the picture. */
+function dropUnused(s, before) {
+  const used = new Set(s.edges.flatMap(e => [e.from, e.to])), was = new Set(before.edges.flatMap(e => [e.from, e.to]));
+  s.nodes = s.nodes.filter(n => n.shape !== "point" || used.has(n.id) || !was.has(n.id));
+}
 const picked = s => s.nodes.filter(n => selNodes.has(n.id));
 function removeSelection() {
   if (!selNodes.size && !selEdges.size) return;
@@ -2147,6 +2240,7 @@ function removeSelection() {
   commitOrToast(s => {
     s.edges = s.edges.filter((e, k) => !edges.has(k) && !gone.has(e.from) && !gone.has(e.to));
     s.nodes = s.nodes.filter(n => !gone.has(n.id));
+    dropUnused(s, scene);
   });
 }
 const fragment = () => ({ nodes: clone(picked(scene)), edges: clone(scene.edges.filter(e => selNodes.has(e.from) && selNodes.has(e.to))) });
@@ -2190,6 +2284,7 @@ function reorder(front) {
 }
 /* `auto` puts a label on the left: the other side is the other direction. */
 function otherSide(e) {
+  if (e.label2) { [e.label, e.label2] = [e.label2, e.label]; return; }      // two texts change places
   reverseEdge(e);
   if (e.arrow === "->") e.arrow = "<-"; else if (e.arrow === "<-") e.arrow = "->";
   const { starttip, endtip } = e;
@@ -2377,7 +2472,9 @@ function buildInspector() {
     if (nodes === 2 && !edges) row.append(action("Connect", () => connect(ids[0], ids[1])));
     box.append(row);
   }
-  if (nodes) nodeFields(grid, ids, nodes + edges === 1);
+  const styled = ids.filter(id => nodeById(id).shape !== "point");
+  if (nodes === 1 && !styled.length) pointFields(grid, ids[0]);
+  else if (styled.length) nodeFields(grid, styled, nodes + edges === 1);
   if (edges && !nodes) edgeFields(grid, ks, edges === 1);
   box.append(grid);
   const acts = h("div", { class: "actions" });
@@ -2401,6 +2498,12 @@ function binder(kind, keys) {
     set: (f, tag) => (v, t) => commit(s => keys.forEach(k => { const o = find(s, k); if (v === undefined || v === "") delete o[f]; else o[f] = v; }), t || tag),
     change: (fn, tag) => commit(s => keys.forEach(k => fn(find(s, k))), tag)
   };
+}
+function pointFields(grid, id) {
+  const b = binder("node", [id]);
+  grid.append(lengthField("x", { get: () => b.get("x"), set: b.set("x", "x") }), lengthField("y", { get: () => b.get("y"), set: b.set("y", "y") }));
+  grid.append(h("p", { style: "grid-column:1/-1;margin:0" }, "The end of a line. It is not drawn itself. ",
+    action("Show it as a dot", () => { b.change(n => Object.assign(n, { shape: "circle", minw: 2, minh: 2, pad: 0, fill: "#000000" })); inspectorKey = null; renderInspector(); })));
 }
 function nodeFields(grid, ids, single) {
   const b = binder("node", ids);
@@ -2440,6 +2543,8 @@ function edgeFields(grid, ks, single) {
   if (single) {
     grid.append(textField("Label", { wide: true, code: true, live: true, placeholder: "TeX, e.g. $f$", hint: () => labelHint(b.get("label")),
       get: () => b.get("label") || "", set: v => b.set("label", "label")(typedLabel(v)) }));
+    grid.append(textField("Other side", { wide: true, code: true, live: true, placeholder: "a second text, on the other side of the line", hint: () => labelHint(b.get("label2")),
+      get: () => b.get("label2") || "", set: v => b.set("label2", "label2")(typedLabel(v)) }));
     for (const end of ["from", "to"]) {
       const names = scene.nodes.map(n => [n.id, n.id]);
       grid.append(selectField(end === "from" ? "From" : "To", names, { get: () => b.get(end), set: b.set(end) }));
@@ -3139,7 +3244,7 @@ document.addEventListener("keydown", ev => {
   else if (key === "f") fit();
   else if (key === "g" && selNodes.size === 2 && !selEdges.size) connect(...selNodes);
   else {
-    const to = { v: "select", r: "rectangle", o: "rounded", c: "circle", e: "ellipse", d: "diamond", t: "text", g: "edge" }[key];
+    const to = { v: "select", r: "rectangle", o: "rounded", c: "circle", e: "ellipse", d: "diamond", t: "text", p: "dot", l: "line", g: "edge" }[key];
     if (to && !gesture) { setTool(to, ev.shiftKey); renderCanvas(); }
   }
 });

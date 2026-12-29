@@ -9,7 +9,7 @@ import re
 
 from .model import (ARROWS, BEGIN, DASHES, END, NAMED_INV, TIPS, VERSION, WIDTHS, cm_to_mm,
                     color_hex, validate)
-from .serialize import wrap_document
+from .serialize import round_ends, wrap_document
 
 
 class NotOurDialect(ValueError):
@@ -23,6 +23,8 @@ _NODE_RE = re.compile(rf"\\node(?:\[([^\]]*)\])? \(({_ID})\) at \(({_NUM}),({_NU
 _DRAW_RE = re.compile(rf"\\draw(?:\[((?:[^\]{{}}]|\{{[^{{}}]*\}})*)\])? \(({_ID})\) (--|to\[bend (left|right)=(\d+)\])")
 _TIPS_RE = re.compile(r"(?:\{([^{}]*)\})?-(?:\{([^{}]*)\})?")
 _TIP_NAMES = {tikz: name for name, tikz in TIPS.items()}
+_POINT_RE = re.compile(rf"\\coordinate \(({_ID})\) at \(({_NUM}),({_NUM})\);")
+_SWAPPED = re.compile(r" node\[(?:midway|pos=0\.([0-9]{1,2})), auto, swap\] ")
 _TARGET_RE = re.compile(rf" \(({_ID})\);")
 _EDGE_LABEL = re.compile(r" node\[(?:midway|pos=0\.([0-9]{1,2})), auto\] ")
 *_OPEN, _CLOSE = wrap_document("").splitlines()
@@ -44,9 +46,19 @@ def from_tikz(src: str) -> dict:
             _in_order(stage <= 1, ln)
             stage = 1
             nodes.append(_node(ln, defined))
+        elif ln.startswith("\\coordinate"):
+            _in_order(stage <= 1, ln)
+            stage = 1
+            m = _POINT_RE.fullmatch(ln)
+            if not m:
+                raise NotOurDialect(f"not a TikZ Studio point: {ln}")
+            nodes.append({"id": m[1], "shape": "point", "x": _mm(m[2]), "y": _mm(m[3])})
         elif ln.startswith("\\draw"):
             stage = 2
-            edges.append(_edge(ln, defined))
+            e, rounded = _edge(ln, defined)
+            if rounded != round_ends(e, {n["id"] for n in nodes if n["shape"] == "point"}):
+                raise NotOurDialect(f"line cap=round belongs to plain lines at a point, and only there: {ln}")
+            edges.append(e)
         else:
             raise NotOurDialect(f"unexpected line: {ln}")
     scene = {"version": VERSION, "nodes": nodes, "edges": edges}
@@ -166,13 +178,21 @@ def _edge(ln, defined):
         if not label:
             raise NotOurDialect("empty edge label")
         rest = rest[j:]
+    label2 = _SWAPPED.match(rest) if at else None
+    if label2:
+        if label2[1] != at[1]:
+            raise NotOurDialect("the two texts of a line sit at one place")
+        text2, j = _group(rest, label2.end())
+        if not text2:
+            raise NotOurDialect("empty edge label")
+        rest = rest[j:]
     t = _TARGET_RE.fullmatch(rest)
     if not t:
         raise NotOurDialect(f"unexpected edge ending: {rest!r}")
     e = {"from": src, "to": t.group(1)}
     if deg is not None:
         e["bend"] = int(deg) if side == "left" else -int(deg)
-    tips = None
+    tips, rounded = None, False
     for o in _split(opts):
         if o in ARROWS:
             e["arrow"] = o
@@ -184,6 +204,8 @@ def _edge(ln, defined):
             e["dashed"] = True
         elif o in DASHES:
             e["dash"] = o
+        elif o == "line cap=round":
+            rounded = True
         elif o == "double":
             e["double"] = True
         elif _TIPS_RE.fullmatch(o) and o != "-":
@@ -206,4 +228,6 @@ def _edge(ln, defined):
         e["label"] = label
         if at[1]:
             e["pos"] = int(at[1].ljust(2, "0"))
-    return e
+    if label2:
+        e["label2"] = text2
+    return e, rounded

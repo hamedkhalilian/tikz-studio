@@ -52,6 +52,8 @@ def node(rng, nid):
     shape = rng.choice(SHAPES)
     n = {"id": nid, "shape": shape,
          "x": _int(rng, -XY_MAX, XY_MAX), "y": _int(rng, -XY_MAX, XY_MAX)}
+    if shape == "point":
+        return n
     if rng.random() < 0.5:
         n["minw"] = _int(rng, 1, SIZE_MAX)
     if rng.random() < 0.5:
@@ -95,6 +97,8 @@ def edge(rng, a, b):
             e[f] = rng.choice([*TIPS])
     if rng.random() < 0.4:
         e["label"] = label(rng)
+        if rng.random() < 0.4:
+            e["label2"] = label(rng)
         if rng.random() < 0.5:
             e["pos"] = rng.choice([*POS, 10, 30, 49, 51, rng.randint(51, POS[1])])
     return e

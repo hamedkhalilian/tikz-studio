@@ -268,6 +268,36 @@ class LooseTexts(unittest.TestCase):
                                   f"\\draw[{options}] (a) -- (b);\\end{{tikzpicture}}", None)
                 self.assertNotEqual(res.status, "matched")
 
+    def test_free_lines(self):
+        """Lines between places on the paper, and how many points and lines they become."""
+        for name, src, size in (
+                ("named points", r"\coordinate (a) at (0,0);\coordinate (b) at (2,0);\coordinate (c) at (1,1);\draw (a) -- (b) -- (c) -- (a);", (3, 3)),
+                ("closed", r"\draw[thick] (0,0) -- (2,0) -- (1,1) -- cycle;", (3, 3)),
+                ("axes", r"\draw[->] (0,0) -- (3,0) node[right] {$x$};\draw[->] (0,0) -- (0,2) node[above] {$y$};", (3, 2)),     # each arrow leads to its letter
+                ("from a box", r"\node[draw] (a) at (0,0) {A};\draw[->] (a) -- (2,0) -- (2,1);", (3, 2)),
+                ("bent", r"\draw (0,0) to[bend left=30] (30:2);", (2, 1)),
+                ("dots", r"\foreach \x/\n in {0/a,1/b} \node[circle,fill,inner sep=0pt,minimum size=2mm] (\n) at (\x,\x) {};\draw (a) -- (b);", (2, 1))):
+            with self.subTest(name):
+                res = import_tikz(f"\\begin{{tikzpicture}}{src}\\end{{tikzpicture}}", None)
+                self.assertEqual((res.status, (len(res.scene["nodes"]), len(res.scene["edges"]))), ("matched", size))
+
+    def test_the_rest_of_a_path_is_not_forgotten(self):
+        """Its lines can be expressed, another part of it cannot."""
+        for src in (r"\draw[gray!30] (0,0) -- (2,0) circle (1pt);", r"\draw (0,0) -- (2,0) .. controls (2.1,0.1) .. (2.2,0);", r"\draw[rounded corners] (0,0) -- (2,0) -- (2,1);",
+                    r"\draw[fill=gray!5] (0,0) -- (2,0) -- (1,1) -- cycle;", r"\draw (0,0) -- (1,0); \fill[gray!5] (0,1) -- (2,1) -- (1,2) -- cycle;",
+                    r"\draw (0,0) -- (1,0) -- (1,1) -- cycle (3,0) -- (4,0) -- (4,1) -- cycle;", r"\draw (0,0) -- (2,0) rectangle (2.1,.1);"):
+            with self.subTest(src):
+                res = import_tikz(f"\\begin{{tikzpicture}}{src}\\end{{tikzpicture}}", None)
+                self.assertNotEqual(res.status, "matched")
+
+    def test_two_texts_on_a_line(self):
+        for first, second in (("above] {$f$", "below] {$g$"), ("below] {$g$", "above] {$f$")):
+            res = import_tikz(r"\begin{tikzpicture}\node (A) at (0,0) {$A$};\node (B) at (3,0) {$B$};"
+                              f"\\draw[->] (A) to[bend left=20] node[{first}}} node[{second}}} (B);\\end{{tikzpicture}}", None)
+            e = res.scene["edges"][0]
+            self.assertEqual((res.status, {e["label"], e["label2"]}), ("matched", {"$f$", "$g$"}))
+            self.assertEqual(e["label"], "$f$" if e["from"] == "a" else "$g$")
+
     def test_a_diamond(self):
         for options, want in (("", None), (", aspect=2", 20), (", aspect=1.5, minimum width=3cm", 15)):
             with self.subTest(options=options):
@@ -302,8 +332,8 @@ class NothingLostIsMatched(unittest.TestCase):
     LOST = {
         "pale grid": (r"\draw[gray!20,very thin] (0,-1) grid (4,2);" + AB + EDGE, True),
         "pale dashed box": (r"\draw[gray!40,dashed] (1,-.6) rectangle (3,-.2);" + AB + EDGE, True),
-        "pale line": (AB + EDGE + r"\draw[gray!50] (1,1) -- (2.4,1.4);", True),
-        "pale arrow": (AB + EDGE + r"\draw[gray!40,->] (1,1.5) -- (2,1.9);", True),
+        "pale curve": (AB + EDGE + r"\draw[gray!50] (1,1) .. controls (1.4,1.8) .. (2.4,1.4);", True),
+        "pale elbow": (AB + EDGE + r"\draw[gray!40,->] (1,1.5) |- (2,1.9);", True),
         "loosely dotted edge": (AB + r"\draw[->,loosely dotted] (a) -- (b);", True),
         "loose dash dot": (AB + r"\draw[->,loosely dashdotted] (a) -- (b);", False),
         "edge opacity": (AB + r"\draw[->,opacity=.4] (a) -- (b);", True),
@@ -354,7 +384,7 @@ class NothingLostIsMatched(unittest.TestCase):
         for name, src, labels in (
                 ("text empty", AB + EDGE + draft, dict(self.LABELS, t="")),
                 ("text wrong", AB + EDGE + draft, dict(self.LABELS, t="Wrong")),
-                ("arrow lost", AB + EDGE + r"\draw[gray!40,->] (1,.7) -- (2,1);", self.LABELS)):
+                ("arrow lost", AB + EDGE + r"\draw[gray!40,->] (1,.7) .. controls (1.2,1) .. (2,1);", self.LABELS)):
             with self.subTest(name):
                 res = self.run_case(r"\tikzset{>=stealth}" + src, labels)
                 self.assertEqual(res.status, "approximate")
@@ -571,11 +601,11 @@ class Schema(unittest.TestCase):
             s = gen.scene(random.Random(seed))
             for n in s["nodes"]:
                 n.pop("pad", None)         # left out on purpose: only TeX can measure these
-                if n["shape"] == "diamond":
+                if n["shape"] in ("diamond", "point"):
                     n["shape"] = "rectangle"
                     n.pop("aspect", None)
             for e in s["edges"]:
-                for f in ("pos", "dash", "double", "starttip", "endtip"):
+                for f in ("pos", "dash", "double", "starttip", "endtip", "label2"):
                     e.pop(f, None)
             jsonschema.validate(s, generation_schema())
 
@@ -624,11 +654,12 @@ class Probe(unittest.TestCase):
 
     def test_texts_on_other_lines_are_not_lost(self):
         d = self.draft(r"\draw (0,0) -- node {x} (2,0); \path (0,1) -- node {y} (2,1);")
-        self.assertEqual([(n["x"], n["y"]) for n in d.scene["nodes"]], [(10, 0), (10, 10)])
+        self.assertEqual([(n["x"], n["y"]) for n in d.scene["nodes"]], [(10, 0), (10, 10), (0, 0), (20, 0)])
+        self.assertEqual([n["shape"] for n in d.scene["nodes"][2:]], ["point"] * 2)      # the drawn line; the other is invisible
 
     def test_what_a_scene_cannot_say_is_noted(self):
         d = self.draft(r"\node[star, draw] (a) {a}; \node (b) at (3,0) {b};"
-                              r"\draw[loosely dotted] (a) -- (b); \draw (0,2) -- (1,2);")
+                              r"\draw[loosely dotted] (a) -- (b); \draw (0,2) |- (1,3);")
         self.assertEqual(len(d.notes), 3)
 
     def test_nothing_to_measure(self):

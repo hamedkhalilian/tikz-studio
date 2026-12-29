@@ -24,7 +24,7 @@ HEADER = r"% TikZ Studio v1 -- needs \usetikzlibrary{arrows.meta,shapes.geometri
 BEGIN = r"\begin{tikzpicture}[>=Stealth]"
 END = r"\end{tikzpicture}"
 
-SHAPES = ("rectangle", "circle", "ellipse", "diamond")   # rectangle = TikZ default
+SHAPES = ("rectangle", "circle", "ellipse", "diamond", "point")   # rectangle = TikZ default
 WIDTHS = ("ultra thin", "very thin", "semithick",   # "thin" = TikZ default,
           "thick", "very thick", "ultra thick")     # so it is never stored
 ARROWS = ("->", "<-", "<->")                        # absent = plain line
@@ -59,7 +59,7 @@ NAMED_INV = {name: hex6 for hex6, name in NAMED.items()}
 NODE_KEYS = frozenset({"id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill",
                        "textcolor", "width", "rounded", "aspect", "label"})
 EDGE_KEYS = frozenset({"from", "to", "arrow", "bend", "color", "width",
-                       "dashed", "dash", "double", "starttip", "endtip", "label", "pos"})
+                       "dashed", "dash", "double", "starttip", "endtip", "label", "label2", "pos"})
 
 _ID = re.compile(r"[a-z][a-z0-9]{0,15}")
 _HEX = re.compile(r"#[0-9A-F]{6}")
@@ -181,6 +181,8 @@ def node_extent_pt(n: dict) -> tuple:
     command as three (\\sin, \\longrightarrow). Only the longest line counts.
     Explicit dimensions inside a label (\\hspace, \\rule, \\resizebox) can
     still exceed it -- the compiler is the oracle for those."""
+    if n["shape"] == "point":
+        return 0.0, 0.0
     sep = 2 * n.get("pad", _SEP_PT)
     w = label_chars(n.get("label", "")) * _big(n.get("label", "")) * _CHAR_PT + sep
     h = _LINE_PT + sep
@@ -250,6 +252,8 @@ def _check_node(p, w, n, ids, good):
     n_problems = len(p)        # not again on every edge that touches it
     if n["shape"] not in SHAPES:
         p.append(f"{w}.shape: one of {SHAPES}")
+    if n["shape"] == "point" and len(n) > 4:
+        p.append(f"{w}: a point has a name and a place, nothing else")
     for f in ("x", "y"):
         _int_in(p, f"{w}.{f}", n[f], -XY_MAX, XY_MAX)
     for f in ("minw", "minh"):
@@ -335,6 +339,10 @@ def _check_edge(p, w, e, ids, good):
                 p.append(f"{w}.{f}: 'arrow' has no tip at this end")
     if "label" in e:
         _label(p, f"{w}.label", e["label"])
+    if "label2" in e:
+        _label(p, f"{w}.label2", e["label2"])
+        if "label" not in e:
+            p.append(f"{w}.label2: needs 'label' -- it is the text on the other side")
     if "pos" in e:
         _int_in(p, f"{w}.pos", e["pos"], *POS)
         if e["pos"] == 50:

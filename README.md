@@ -12,7 +12,7 @@ Draw a figure and get its TikZ, or paste TikZ and tune it with the mouse. One sm
 
 [Full demo video (1:37)](docs/demo.mp4) · [How it works, explained from the beginning (PDF)](docs/paper/tikz-studio.pdf)
 
-It is young: rectangles, circles, ellipses, diamonds, text and arrows between them. No free lines, right-angle arrows, loops or plots yet. Tested on Linux with Chrome; Windows with WSL has not been tested systematically.
+It is young: rectangles, circles, ellipses, diamonds, points, text, and straight or bent lines and arrows. No free curves, filled areas, right-angle arrows, loops or plots yet. Tested on Linux with Chrome; Windows with WSL has not been tested systematically.
 
 ## Start (Windows with WSL, or Linux)
 
@@ -38,9 +38,12 @@ Without a server, `tikzscene/studio.html` also opens by double click: drawing an
 | To | Do |
 |---|---|
 | draw a box, a rounded box, an ellipse, a diamond | press `R`, `O`, `E` or `D`, then drag |
+| draw a line between any two places | press `L` and drag; or click, click, click for several segments, `Esc` ends it |
+| place a dot, such as a vertex of a graph | press `P` and click |
 | draw several in a row | double-click the tool (or `Shift` with its key); `Esc` leaves it |
 | write a label | just type after drawing, or double-click a shape; Enter keeps the text. TeX such as `$\Delta r$` works. |
-| draw an arrow | press `G`, then drag from one shape to another |
+| draw an arrow | press `G`, then drag from one shape to another, or to an empty place |
+| write above and below an arrow | double-click it for the first text, use **Other side** in the panel for the second. Formulas as in TeX: `$\frac{a}{b}$` |
 | choose the arrowheads and the line | click the arrow: 12 kinds of tip for each end (hooks, bar, two heads, dots ...), dashed, dotted, double |
 | bend an arrow | pull the dot in its middle |
 | move the text of an arrow | drag it along the arrow, or over to the other side |
@@ -113,7 +116,7 @@ An import is never believed because a program says so: the result is compiled an
 * `from_tikz(to_tikz(m)) == m` for every valid scene `m`.
 * A valid scene compiles if its labels are ordinary text that pdfLaTeX has characters for. Farsi, Greek letters and signs like ≤ typed directly do not compile (the editor says so); mathematics in `$...$` does.
 * **"matched" is strong evidence, not a proof.** Differences of a few pixels can escape. The docstring of `oracle.py` lists the known cases with numbers.
-* A scene knows rectangles, circles, ellipses, diamonds, text, and straight or bent edges between nodes. Plots, free paths, grids, brackets, other shapes, line widths and tip sizes of your own cannot be expressed. Such pictures end as approximate or render-only.
+* A scene knows rectangles, circles, ellipses, diamonds, points, text, and straight or bent lines between them. Plots, free curves, filled areas, grids, brackets, other shapes, line widths and tip sizes of your own cannot be expressed. Such pictures end as approximate or render-only.
 * TeX runs without shell access, confined to its own folder, with limits on time, memory and output. The confinement needs Linux or WSL with a Linux TeX. **With a Windows MiKTeX (`pdflatex.exe`) most of it does not apply**; use that only for your own files. That setup has not been tested.
 
 ## Tried on real figures (December 2026)

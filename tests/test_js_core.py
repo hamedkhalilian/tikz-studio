@@ -116,7 +116,7 @@ class JsCore(unittest.TestCase):
         rng, scenes = random.Random(7), [None, [], {}, 3, "x", {"version": 1}, {"version": 1, "nodes": {}, "edges": []}]
         values = [None, True, False, 0, -1, 1.5, 501, "", "a", "a\n", "A", "#FFFFFF", "#FFFFFF\n", "thick", "->", "<->", "dotted", "bar", "hookleft",
                   [], {}, "x" * 120, "x" * 121, r"\Huge " + "x" * 120, r"\parbox{30mm}{" + "x" * 380 + "}", "x" * 401, "\U0001d6fc" * 400, "\U0001d6fc" * 401, "a\u2028b", "\\", "{", "}{", "٣", "constructor"]
-        keys = ["id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill", "textcolor", "width", "rounded", "aspect", "pos", "dash", "double", "starttip", "endtip", "label",
+        keys = ["id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill", "textcolor", "width", "rounded", "aspect", "pos", "dash", "double", "starttip", "endtip", "label", "label2",
                 "from", "to", "arrow", "bend", "color", "dashed", "__proto__", "constructor", "toString"]
         for _ in range(3000):
             s = gen.near(rng)
@@ -151,6 +151,10 @@ class JsCore(unittest.TestCase):
               ["[-]", "[{Bar}-{To}]", "[{Bar}-]", "[-{Hooks[left]}]", "[-{Stealth}]", "[{}-{}]", "[-{Foo}]", "[double, -{Implies}]", "[-{Implies}, double]",
                "[-{Implies}]", "[double, ->]", "[double]", "[{Implies}-{Implies}, double, dotted]", "[dotted]", "[dashed, dotted]", "[-{To[] To[]}, thick]",
                "[-{To]", "[->, -{Bar}]", "[-{Bar}, ->]", "[-{constructor}]", "[{Bar}]", "[- {Bar}]"]]
+        t += [body(r"\coordinate (a) at (0,0);", b, d) for b in (r"\node (b) at (3,0) {};", r"\coordinate (b) at (3,0) ;", r"\coordinate (b) at (3,0);", r"\coordinate[draw] (b) at (3,0);")
+              for d in (r"\draw (a) -- (b);", r"\draw[line cap=round] (a) -- (b);", r"\draw[dashed] (a) -- (b);", r"\draw[dashed, line cap=round] (a) -- (b);")]
+        t += [tikz_edge(x) for x in ["-- node[midway, auto] {l} node[midway, auto, swap] {m} (b);", "-- node[midway, auto, swap] {m} (b);", "-- node[midway, auto] {l} node[pos=0.3, auto, swap] {m} (b);",
+                                     "-- node[pos=0.3, auto] {l} node[pos=0.3, auto, swap] {m} (b);", "-- node[midway, auto] {l} node[midway, auto, swap] {} (b);"]]
         for c in ODD_SPACES:
             good = to_tikz(fixture())
             t += [good + c, c + good, good.replace("\n", c + "\n"), good.replace("\n", c), good.replace("Start", "St" + c + "art"),

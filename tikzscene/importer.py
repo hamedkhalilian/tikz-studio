@@ -325,17 +325,23 @@ def _checked(scene, log):
     return scene                           # note: LABEL itself is a valid label
 
 
-def _slots(scene) -> dict:
-    """key -> the node or edge whose label the model must supply."""
-    slots = {n["id"]: n for n in scene["nodes"] if LABEL in n.get("label", "")}
+def _places(scene) -> dict:
+    """key -> (node or edge, field) of every label that is still to be supplied."""
+    places = {n["id"]: (n, "label") for n in scene["nodes"] if LABEL in n.get("label", "")}
     taken = {n["id"] for n in scene["nodes"]}
     for e in scene["edges"]:
-        if LABEL in e.get("label", ""):
-            k = next(k for k in itertools.count(1) if f"edge{k}" not in taken)
-            key = f"edge{k}"
-            taken.add(key)
-            slots[key] = e
-    return slots
+        for f in ("label", "label2"):
+            if LABEL in e.get(f, ""):
+                k = next(k for k in itertools.count(1) if f"edge{k}" not in taken)
+                key = f"edge{k}"
+                taken.add(key)
+                places[key] = (e, f)
+    return places
+
+
+def _slots(scene) -> dict:
+    """key -> the node or edge whose label the model must supply."""
+    return {key: o for key, (o, _) in _places(scene).items()}
 
 
 def _culprit(exc, scene, texts):
@@ -348,16 +354,16 @@ def _culprit(exc, scene, texts):
 
 def _fill(draft, answer, keep=False):
     scene = copy.deepcopy(draft)
-    for key, obj in _slots(scene).items():
+    for key, (obj, f) in _places(scene).items():
         text = answer.get(key) if isinstance(answer, dict) else None
         if isinstance(text, str) and text.strip():
-            label = obj["label"].replace(LABEL, text)
+            label = obj[f].replace(LABEL, text)
             for plain, fine in _FINE.items():
                 if len(label) > LABEL_MAX:
                     label = label.replace(fine + " ", plain)
-            obj["label"] = label
+            obj[f] = label
         elif not keep:
-            del obj["label"]               # the oracle will miss it, and say so
+            del obj[f]                     # the oracle will miss it, and say so
     return scene
 
 
@@ -547,9 +553,10 @@ def generation_schema() -> dict:
 
     # Only TeX can measure these; the model is asked for the commonest forms alone.
     del defs["node"]["properties"]["pad"], defs["node"]["properties"]["aspect"], defs["edge"]["properties"]["pos"]
-    for f in ("dash", "double", "starttip", "endtip"):
+    for f in ("dash", "double", "starttip", "endtip", "label2"):
         del defs["edge"]["properties"][f]
-    defs["node"]["properties"]["shape"]["enum"].remove("diamond")
+    for shape in ("diamond", "point"):
+        defs["node"]["properties"]["shape"]["enum"].remove(shape)
 
     def cut(s):
         if "$ref" in s:
@@ -756,14 +763,25 @@ _HOOK = r"""
   \edef\tzp@name{#3}\ifx\tzp@name\pgfutil@empty\edef\tzp@name{tzp@\tzp@node}\fi
   \tzp@o@node{#1}{#2}{\tzp@name}{#4}%
   \pgfnodealias{tzp@\tzp@node}{\tzp@name}\def\tzp@node{}}
+% How many pieces does the path have? l line, c curve, r rectangle, z closing, m start
+\def\tzp@count{\ifx\tzp@node\pgfutil@empty\tzp@m,\tzp@l,\tzp@cc,\tzp@r,\tzp@z\fi}
+\def\tzp@one#1{\begingroup\count@#1\advance\count@1 \xdef\tzp@g{\the\count@}\endgroup\let#1\tzp@g}
+\def\tzp@pieces{\def\tzp@m{0}\def\tzp@l{0}\def\tzp@cc{0}\def\tzp@r{0}\def\tzp@z{0}\begingroup
+  \def\pgfsyssoftpath@movetotoken##1##2{\tzp@one\tzp@m}\def\pgfsyssoftpath@linetotoken##1##2{\tzp@one\tzp@l}%
+  \def\pgfsyssoftpath@curvetosupportatoken##1##2{}\def\pgfsyssoftpath@curvetosupportbtoken##1##2{}%
+  \def\pgfsyssoftpath@curvetotoken##1##2{\tzp@one\tzp@cc}\def\pgfsyssoftpath@rectcornertoken##1##2{\tzp@one\tzp@r}%
+  \def\pgfsyssoftpath@rectsizetoken##1##2{}\def\pgfsyssoftpath@closepathtoken##1##2{\tzp@one\tzp@z}%
+  \def\pgfsyssoftpath@specialroundtoken##1##2{}\pgfsyssoftpath@getcurrentpath\tzp@soft\tzp@soft
+  \xdef\tzp@g{\def\noexpand\tzp@m{\tzp@m}\def\noexpand\tzp@l{\tzp@l}\def\noexpand\tzp@cc{\tzp@cc}\def\noexpand\tzp@r{\tzp@r}\def\noexpand\tzp@z{\tzp@z}}%
+  \endgroup\tzp@g}
 \let\tzp@o@use\pgfusepath
-\def\pgfusepath#1{\begingroup
+\def\pgfusepath#1{\begingroup\ifx\tzp@node\pgfutil@empty\tzp@pieces\fi
     \tzp@hex{pgfstrokecolor}\tzp@c\tzp@hex{pgffillcolor}\tzp@d
     \tzp@tip\pgf@start@tip@sequence\let\tzp@ka\tzp@kk\tzp@tip\pgf@end@tip@sequence\let\tzp@kb\tzp@kk
     \tzp@add{U|\tzp@path|\tzp@node|#1|\tzp@c|\tzp@d|\the\pgflinewidth|%
       \tzp@ka|\tzp@kb|\tzp@dash|%
       \tzp@parent|\tzp@rgbx|\tzp@lw|\tzp@so|\tzp@fo|%
-      \iftikz@mode@double\pgfinnerlinewidth\fi|\iftikz@decoratepath1\fi|\tzp@pat}%
+      \iftikz@mode@double\pgfinnerlinewidth\fi|\iftikz@decoratepath1\fi|\tzp@pat|\tzp@count|\ifpgf@arccorners1\fi}%
   \endgroup\tzp@o@use{#1}}
 \def\tzp@seg#1#2{% #1: target, #2: bend
   \ifx\tikz@moveto@waiting\relax\tzp@pt{\pgfqpoint{\tikz@lastx}{\tikz@lasty}}\tzp@f
@@ -774,8 +792,12 @@ _HOOK = r"""
   \iftikz@shapeborder\tzp@seg{n:\pdfescapehex{\tikz@shapeborder@name}}{}%
   \else\tzp@pt{#1}\tzp@t\tzp@seg{c:\tzp@t}{}\fi\tzp@o@line{#1}}
 \let\tzp@o@curve\tikz@to@curve@path
-\def\tikz@to@curve@path{\pgfextra{%
-    \tzp@add{S|\tzp@path|n:\pdfescapehex{\tikztostart}|n:\pdfescapehex{\tikztotarget}|%
+% an end of "to": the name of a node, or else a coordinate, which TikZ must work out
+\def\tzp@end#1#2{\edef\tzp@t{#1}\ifcsname pgf@sh@ns@\tzp@t\endcsname\edef#2{n:\pdfescapehex{\tzp@t}}\else
+  \begingroup\expandafter\tikz@scan@one@point\expandafter\tzp@got\expandafter(\tzp@t)\endgroup\edef#2{c:\tzp@gg}\fi}
+\def\tzp@got#1{\tzp@pt{#1}\tzp@u\global\let\tzp@gg\tzp@u}
+\def\tikz@to@curve@path{\pgfextra{\tzp@end\tikztostart\tzp@va\tzp@end\tikztotarget\tzp@vb
+    \tzp@add{S|\tzp@path|\tzp@va|\tzp@vb|%
       \iftikz@to@relative\tikz@to@out,\tikz@to@in,\tikz@to@out@looseness\else x\fi}}\tzp@o@curve}
 \let\tzp@o@end\endtikzpicture
 \def\tzp@anchor#1#2{\pgfutil@ifundefined{pgf@anchor@\csname pgf@sh@ns@#1\endcsname @#2}{}%
@@ -942,7 +964,7 @@ def _whole_group(text):
 def draft_scene(records: str, cells=()) -> Optional[Draft]:
     """The compiler's records -> Draft, or None if there are no nodes at all."""
     rows = [r.split("|") for r in records.split("/") if r]
-    if any(len(r) != {"N": 26, "U": 18, "S": 5, "X": 4}.get(r[0], len(r)) for r in rows):
+    if any(len(r) != {"N": 26, "U": 20, "S": 5, "X": 4}.get(r[0], len(r)) for r in rows):
         raise ValueError("damaged records")
     if sum(r[0] == "P" for r in rows) != 1:
         return None                    # several pictures: which one?
@@ -989,7 +1011,7 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
         return _touching(_xy(s[2:]), boxes)
 
     names = {n["id"]: _source_name(r) for n, r in zip(nodes, texts)}
-    on_line, loose = {}, []
+    on_line, loose, second, kept = {}, [], {}, []
 
     def text_node(r, ends):
         nodes.append(_draft_node(r, use.get(("n", r[1])), corners[r[1]], taken, notes, odd_paint))
@@ -997,8 +1019,40 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
         if None not in ends:
             on_line[nodes[-1]["id"]] = [names.get(i) or i for i in ends]
 
+    places = {}                            # (x, y) in mm -> id of the point there
+
+    def point(s):
+        """An end of a line on the bare paper."""
+        x, y = _xy(s[2:]) if s.startswith("c:") else corners.get(s[2:], [(None, None)])[0]
+        if x is None or abs(_mm(x)) > XY_MAX or abs(_mm(y)) > XY_MAX:
+            return None
+        at = (_mm(x), _mm(y))
+        if at not in places:
+            name = next((names[n["id"]] for n in nodes if n["shape"] == "point" and (n["x"], n["y"]) == at), "")
+            places[at] = unique_id(name or "p", taken)
+            taken.add(places[at])
+            boxes[places[at]] = [(x, y)]
+            points.append({"id": places[at], "shape": "point", "x": at[0], "y": at[1]})
+        return places[at]
+
+    points = []
+    for n in nodes:
+        if n["shape"] == "point":
+            places.setdefault((n["x"], n["y"]), n["id"])
     for path, segs in segments.items():
         u = use.get(("p", path))
+        m, l, c, r, z = (int(v) for v in u[18].split(",")) if u and u[18] else (1, 0, 0, 0, 0)
+        if z == 1 and m == 1 and segs[0][2] != segs[-1][3]:       # -- cycle: back to the start
+            segs.append(["S", path, segs[-1][3], segs[0][2], "", []])
+        elif z and m > 1:
+            odd += 1
+        if u and u[3]:
+            odd += r > 0
+            odd += max(0, l - sum(not s[4] for s in segs) + (z == 1)) + max(0, c - sum(bool(s[4]) for s in segs))
+            if "fill" in u[3]:
+                notes.append("a filled area cannot be expressed")
+            if u[19] and len(segs) > 1:
+                notes.append("the round corners of a line with several segments cannot be expressed")
         if u is None or "draw" not in u[3]:         # an invisible path, but not its texts
             for s in segs:
                 for lab in s[-1]:
@@ -1011,7 +1065,12 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
                 if u[f] == start:
                     u[f] = outer[f]
         for k, s in enumerate(segs):
-            e = {"from": end(s[2]), "to": end(s[3])}
+            e = {"from": end(s[2]) or point(s[2]), "to": end(s[3]) or point(s[3])}
+            if None not in e.values() and not s[4] and _off_centre(s, boxes[e["from"]][0], boxes[e["to"]][0]):
+                framed = {n["id"] for n in nodes if "draw" in n or "fill" in n}
+                for f, given in (("from", s[2]), ("to", s[3])):      # it only stops beside a text
+                    if given.startswith("c:") and e[f] not in framed:
+                        e[f] = point(given) or e[f]
             if None in e.values() or e["from"] == e["to"]:
                 odd += 1
                 for lab in s[-1]:
@@ -1052,10 +1111,18 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
                     e["dashed"] = True
                 if not known or u[15]:
                     notes.append(f"the dash pattern of {where} cannot be expressed")
+            main, bend = 0, e.get("bend")
             for lab in s[-1]:
                 own = use.get(("n", lab[1]))
                 styled = lab[18] != "000000" or (own and own[3])      # colour, border or fill
-                side, pos = (0, 50) if "label" in e or styled else _side(lab, corners[lab[1]], e.get("bend"))
+                side, pos = (0, 50) if styled else _side(lab, corners[lab[1]], bend)
+                plain = all(abs(float(v) - one) <= 0.001 for v, one in zip(lab[22].split(","), (1, 0, 0, 1))) and float(lab[23]) == 1
+                if main and side == -main and pos == at and "label2" not in e and plain:
+                    e["label2"] = _template(lab, f"the second text on {where}", notes)
+                    second[id(e)] = lab
+                    continue
+                if main:
+                    side = 0
                 if side == 0:              # not where our edge labels go: a text of its own
                     text_node(lab, (end(s[2]), end(s[3])))
                     loose.append(nodes[-1]["id"])
@@ -1067,10 +1134,18 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
                     notes.append(f"the text on {where} is transparent, which a scene cannot express")
                 if pos != 50:
                     e["pos"] = pos
-                if side < 0:               # our labels sit on the left, seen along the edge
-                    e = _reversed(e)
+                main, at = side, pos
                 told[id(e)] = lab
+            if main < 0:                   # our labels sit on the left, seen along the edge
+                turned = _reversed(e)
+                for seen in (told, second):
+                    if id(e) in seen:
+                        seen[id(turned)] = seen[id(e)]
+                kept.append(e)             # or Python would use its id() again
+                e = turned
             edges.append(e)
+    used = {e[f] for e in edges for f in ("from", "to")}
+    nodes = [n for n in nodes if n["shape"] != "point" or n["id"] in used] + points
     if not nodes:
         return None
     parents = {u[10] for u in use.values()}          # \draw (a) edge (b): empty itself
@@ -1087,7 +1162,11 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
         if m and len(groups) == len(cells):
             return cells[groups.index(m[1])].get((int(m[2]), int(m[3])))
         return _read_text(r[24])
-    known = {key: text_of(told[id(o)]) for key, o in _slots(scene).items() if id(o) in told}
+    known = {}
+    for key, (o, f) in _places(scene).items():
+        r = (second if f == "label2" else told).get(id(o))
+        if r:
+            known[key] = text_of(r)
     return Draft(scene, names, on_line, notes, {k: v for k, v in known.items() if v}, loose)
 
 
@@ -1145,6 +1224,10 @@ def _paint_notes(what, u, layer, node=False) -> list:
 def _draft_node(r, u, box, taken, notes, odd_paint):
     n = {"id": unique_id(_source_name(r) or "t", taken), "shape": r[4]}
     taken.add(n["id"])
+    if r[4] == "coordinate":
+        n["shape"] = "point"
+        n["x"], n["y"] = (max(-XY_MAX, min(XY_MAX, _mm(v))) for v in box[0])
+        return n
     who = f"node {n['id']}"
     if u:
         notes += _paint_notes(who, u, odd_paint.get(("n", r[1])), node=True)

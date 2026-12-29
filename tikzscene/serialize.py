@@ -21,7 +21,8 @@ def to_tikz(scene: dict) -> str:
     for hex6 in sorted(_custom_colours(scene)):
         out.append(f"  \\definecolor{{{color_name(hex6)}}}{{HTML}}{{{hex6[1:]}}}")
     out += ["  " + _node(n) for n in scene["nodes"]]
-    out += ["  " + _edge(e) for e in scene["edges"]]
+    points = {n["id"] for n in scene["nodes"] if n["shape"] == "point"}
+    out += ["  " + _edge(e, points) for e in scene["edges"]]
     out.append(END)
     return "\n".join(out) + "\n"
 
@@ -45,7 +46,14 @@ def _custom_colours(scene):
     return used - set(NAMED)
 
 
+def round_ends(e, points) -> bool:
+    """Lines that meet in a point: round ends close the corner between them."""
+    return bool({e["from"], e["to"]} & points) and not (e.get("dashed") or "dash" in e or e.get("double"))
+
+
 def _node(n):
+    if n["shape"] == "point":
+        return f"\\coordinate ({n['id']}) at ({mm_to_cm(n['x'])},{mm_to_cm(n['y'])});"
     opts = []
     if n["shape"] != "rectangle":
         opts.append(n["shape"])
@@ -86,7 +94,7 @@ def _tips(e):
     return f"{start}-{end}"
 
 
-def _edge(e):
+def _edge(e, points=frozenset()):
     opts = []
     if "arrow" in e:
         opts.append(_tips(e))
@@ -100,6 +108,8 @@ def _edge(e):
         opts.append(e["dash"])
     if e.get("double"):
         opts.append("double")
+    if round_ends(e, points):
+        opts.append("line cap=round")
     o = f"[{', '.join(opts)}]" if opts else ""
     b = e.get("bend")
     if b is None:
@@ -110,4 +120,6 @@ def _edge(e):
         conn = f"to[bend right={-b}]"
     where = f"pos={percent(e['pos'])}" if "pos" in e else "midway"
     lab = f" node[{where}, auto] {{{e['label']}}}" if "label" in e else ""
+    if "label2" in e:
+        lab += f" node[{where}, auto, swap] {{{e['label2']}}}"
     return f"\\draw{o} ({e['from']}) {conn}{lab} ({e['to']});"
