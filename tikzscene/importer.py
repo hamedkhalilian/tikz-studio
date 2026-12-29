@@ -720,9 +720,9 @@ _HOOK = r"""
     \pgfmathsetmacro\tzp@w{\pgfkeysvalueof{/pgf/minimum width}}\pgfmathsetmacro\tzp@ht{\pgfkeysvalueof{/pgf/minimum height}}%
     \pgfmathsetmacro\tzp@ix{\pgfkeysvalueof{/pgf/inner xsep}}\pgfmathsetmacro\tzp@iy{\pgfkeysvalueof{/pgf/inner ysep}}%
     \def\tzp@s{}\def\tzp@e{}%
-    \ifx\tikz@time\pgfutil@empty\else\ifx\tikz@timer@start\@undefined\else
+    \ifx\tikz@time\pgfutil@empty\else\ifx\tikz@timer@end\@undefined\else\ifx\tikz@timer\tikz@timer@arc\else % an arc has angles
       \begingroup\pgftransformreset\tzp@pt{\tikz@timer@start}\tzp@s\global\let\tzp@gs\tzp@s\endgroup\let\tzp@s\tzp@gs
-      \begingroup\pgftransformreset\tzp@pt{\tikz@timer@end}\tzp@e\global\let\tzp@gs\tzp@e\endgroup\let\tzp@e\tzp@gs\fi\fi
+      \begingroup\pgftransformreset\tzp@pt{\tikz@timer@end}\tzp@e\global\let\tzp@gs\tzp@e\endgroup\let\tzp@e\tzp@gs\fi\fi\fi
     \tzp@add{N|\tzp@node|\tzp@path|\pdfescapehex{\detokenize{}#3}|#1|\tzp@w|\tzp@ht|\tzp@ix|\tzp@iy|%
       \ifx\tikz@text@width\pgfutil@empty\else\the\wd\pgfnodeparttextbox\fi|%
       \ifdim\wd\pgfnodeparttextbox>0pt \the\dimexpr\ht\pgfnodeparttextbox+\dp\pgfnodeparttextbox\relax\fi|%

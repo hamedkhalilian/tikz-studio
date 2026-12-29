@@ -233,6 +233,11 @@ class LooseTexts(unittest.TestCase):
         self.assertIn("The text on the line from a to b is now a separate text", res.remark)
         self.assertTrue(res.message.endswith(res.remark))
 
+    def test_a_text_on_an_arc_does_not_stop_the_measuring(self):
+        d = importer.probe_document(normalise_source(
+            r"\begin{tikzpicture}\node (a) at (0,0) {A};\draw (3,0) arc (0:90:1) node[midway, right] {t};\end{tikzpicture}"))
+        self.assertEqual(sorted(d.texts.values()), ["A", "t"])
+
     def test_several(self):
         self.assertIn("2 texts", self.result("above, pos=0.25", "below, pos=0.75").remark)
 
