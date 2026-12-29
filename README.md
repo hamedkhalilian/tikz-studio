@@ -140,6 +140,14 @@ python3 tests/bench_llm.py                        # import benchmark on tests/co
 * Labels are raw TeX.
 * A bent edge may span at most about 35 cm per axis: beyond that TikZ itself stops with "Dimension too large".
 
+## Related tools
+
+* [TikZ Editor](https://tikz.dev/editor/) by Dominik Peters: a full visual editor with its own TikZ reader. It edits existing code in place and covers much more of TikZ. If you need a general editor, start there.
+* [TikZiT](https://tikzit.github.io/): graphs and string diagrams, stored as a subset of TikZ.
+* [quiver](https://q.uiver.app/): commutative diagrams, exported to `tikz-cd`.
+
+TikZ Studio is smaller. What it does differently: it asks TeX for the real geometry instead of parsing TikZ, and it compares pictures before it says that an import is right.
+
 ## Next
 
 * names under the toolbar icons, a "Rounded box" button, a diamond

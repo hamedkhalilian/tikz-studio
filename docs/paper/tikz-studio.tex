@@ -49,9 +49,10 @@ This has real advantages: the fonts match the text, formulas work inside the fig
 versioned like any other text. The price is the working style. To move a box one changes a number, compiles, looks, and
 changes the number again.
 
-The usual way out is a drawing program that exports TikZ. That direction is easy. The hard direction is the way \emph{back}:
-once somebody has edited the exported code, or the figure was written by hand, the drawing program can no longer open it.
-One then has to choose between mouse and code. TikZ Studio is built so that one does not have to choose.
+A common way out is a drawing program that exports TikZ. That direction is easy. The hard direction is the way \emph{back}:
+opening code that was edited or written by hand. Many drawing programs cannot do it. Some can: TikZ Editor by Dominik Peters
+(\url{https://tikz.dev/editor/}) has its own reader for TikZ, edits existing code in place and covers far more of the language than TikZ Studio does.
+TikZ Studio is a smaller experiment with another idea: it asks \TeX{} itself for the geometry, and it checks the result by comparing pictures.
 
 \begin{figure}[h]\centering
 \includegraphics[width=\textwidth]{figures/studio.png}
@@ -204,7 +205,8 @@ commands. For example:
 \end{tikzpicture}
 \end{verbatim}}
 
-One could write a program that understands all of this. It would have to be a second \TeX. One could ask a language model to translate it. It would
+One could write a program that reads TikZ. This works well for a large part of the language (TikZ Editor does it), but an author's own macros and rarer
+features always leave a rest that only \TeX{} understands. One could ask a language model to translate it. It would
 often be nearly right, which is the worst case, because small errors are hard to see. The Studio does something else.
 \textbf{\TeX{} already knows the answer:} to draw the figure it must work out every position, colour and loop. We only have to ask it.
 
