@@ -176,8 +176,14 @@ def check_draw_and_edit(s):
     p = s.page
     p.keyboard.press("r")
     s.drag((-50, 30), (-20, 20))                      # rectangle by dragging
+    ok(p.locator("#inline").is_visible(), "ready to write in it")
+    p.keyboard.type("ce")
+    p.keyboard.press("Backspace")                     # letters are text now, not shortcuts, and nothing is deleted
+    eq((len(s.scene()["nodes"]), s.js("tool"), p.locator("#inline input").input_value()), (1, "select", "c"), "typing goes into the shape")
+    p.keyboard.press("Escape")
     p.keyboard.press("c")
     s.click(30, 0)                                    # circle by clicking
+    p.keyboard.press("Enter")
     eq(s.scene()["nodes"], [
         {"id": "n1", "shape": "rectangle", "x": -35, "y": 25, "draw": "#1F3A5F", "minw": 30, "minh": 10},
         {"id": "n2", "shape": "circle", "x": 30, "y": 0, "draw": "#1F3A5F", "minw": 15, "minh": 15}], "two nodes")
@@ -571,14 +577,14 @@ def check_tools_and_hints(s):
     s.drag((-50, 30), (-20, 20))
     eq(s.scene()["nodes"], [{"id": "n1", "shape": "rectangle", "x": -35, "y": 25, "draw": "#1F3A5F", "minw": 30, "minh": 10, "rounded": True}], "rounded box")
     eq(s.js("tool"), "select", "one click on a tool: one shape")
-    eq(hint.inner_text(), "Double-click to write in it", "hint after drawing")
-    p.mouse.dblclick(*s.at(-35, 25))
     ok("Enter keeps" in hint.inner_text(), "hint while writing")
     p.keyboard.type("Start")
     p.keyboard.press("Enter")
     eq(s.node("n1")["label"], "Start", "written into the shape")
+    eq(hint.inner_text(), "Double-click to change the text", "hint afterwards")
     p.keyboard.press("o")
     s.click(20, 25)                                   # by clicking: the standard size
+    p.keyboard.press("Escape")
     n2 = s.node("n2")
     eq((n2["rounded"], n2["minw"], n2["minh"]), (True, 30, 10), "O is the shortcut")
     tool("edge").click()

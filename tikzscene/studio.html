@@ -1785,7 +1785,10 @@ function createNode(g) {
   applySize(n, w, h);
   const kind = tool === "text" ? "text" : "shape";
   if (!locked) setTool("select");
-  if (commitOrToast(s => s.nodes.push(n))) { learn(kind); select([id]); } else render();
+  if (!commitOrToast(s => s.nodes.push(n))) return render();
+  learn(kind);
+  select([id]);
+  if (!locked) openInline();                               // what is typed now is its text, not a shortcut
 }
 function connect(from, to) {
   if (commitOrToast(s => s.edges.push({ from, to, arrow: "->" }))) {
@@ -2360,11 +2363,12 @@ $("file").addEventListener("change", async () => {
   if (problem) return toast(file.name + " was not opened. " + problem);
   replaceScene(next);
 });
-$("new").addEventListener("click", () => { replaceScene({ nodes: [], edges: [] }); toast("New sheet. Undo brings the figure back."); });
+$("new").addEventListener("click", () => { importNote(""); replaceScene({ nodes: [], edges: [] }); toast("New sheet. Undo brings the figure back."); });
 /* --- one .tex file on disk (server started with --file) --- */
 let figure = null, loadingFile = false, saving = false;    // figure: { name, base, clean }
 const sceneText = () => JSON.stringify({ nodes: scene.nodes, edges: scene.edges });
-const unsaved = () => !!figure && (draft === null ? sceneText() !== figure.clean : draft !== figure.text);
+/* Drawing over text that was not imported yet is unsaved work too. */
+const unsaved = () => !!figure && (draft === null ? sceneText() !== figure.clean : draft !== figure.text || scene.nodes.length > 0);
 function showFile() {
   if (!figure) return;
   const u = unsaved();
@@ -2392,7 +2396,8 @@ async function openFile() {
     useFile(f);
     if (!work || kept.base === f.base) undoStack.length = 0;        // nothing before the file
     if (work && kept.base === f.base) {
-      if (typeof kept.draft === "string") { if (kept.draft !== f.text) { setDraft(kept.draft); flushCode(); } } else replaceScene(kept.scene);
+      if (typeof kept.draft !== "string" || kept.scene.nodes.length) replaceScene(kept.scene);
+      if (typeof kept.draft === "string") { setDraft(kept.draft); flushCode(); }
       if (unsaved()) toast("Your unsaved changes from last time are back.");
     } else if (work && JSON.stringify({ nodes: kept.scene.nodes, edges: kept.scene.edges }) !== figure.clean && kept.scene.nodes.length)
       toast(f.name + " was changed elsewhere, so the file is shown. Undo brings back your last version from here.");

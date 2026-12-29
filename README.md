@@ -37,7 +37,7 @@ Without a server, `tikzscene/studio.html` also opens by double click: drawing an
 |---|---|
 | draw a box, a rounded box, an ellipse | press `R`, `O` or `E`, then drag |
 | draw several in a row | double-click the tool (or `Shift` with its key); `Esc` leaves it |
-| write a label | double-click the shape, type, press Enter. TeX such as `$\Delta r$` works. |
+| write a label | just type after drawing, or double-click a shape; Enter keeps the text. TeX such as `$\Delta r$` works. |
 | draw an arrow | press `G`, then drag from one shape to another |
 | bend an arrow | pull the dot in its middle |
 | copy a shape | `Ctrl+D` |

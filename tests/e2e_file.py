@@ -98,6 +98,13 @@ def main():
         eq((p.locator("#code").input_value(), p.locator("#import").is_visible()), (foreign, True), "foreign TikZ is shown with an Import button")
         p.keyboard.press("Control+s"); p.wait_for_timeout(300)
         eq(path.read_text("utf-8"), foreign, "saving before the import changes nothing")
+        # drawn without importing: that is unsaved work, and a reload must not lose it
+        p.evaluate("commit(s => { s.nodes.push({id: 'q', shape: 'circle', x: 0, y: 0, draw: '#000000'}); })")
+        eq(p.locator("#save").inner_text(), "Save flow.tex", "a drawing over text that is not imported counts as unsaved")
+        p.reload(); ready()
+        eq((p.evaluate("scene.nodes.length"), p.locator("#code").input_value()), (1, foreign), "and survives a reload, with the text")
+        p.evaluate("undoStack.length = 0; replaceScene({nodes: [], edges: []}, true)")
+        eq(p.locator("#save").inner_text(), "Saved flow.tex", "without it there is nothing to save")
         p.locator("#import").click()
         p.wait_for_function("() => !job", timeout=90000)
         print("      import says:", p.locator("#importmsg").inner_text() or p.locator("#toast").inner_text())
