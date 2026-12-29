@@ -2643,9 +2643,10 @@ function finishImport(mine, r) {
     const problem = replaceScene(r.scene, draft !== null && draft !== mine.source);     // text typed meanwhile stays
     importNote(problem ? "The canvas is unchanged. " + problem : text + " Undo brings back the canvas and your text.");
   };
+  const remark = r.remark ? " " + r.remark : "";
   const usable = isObject(r.scene) && !problemOfAny(r.scene);
   if (r.status === "exact" && usable) take("Exact: this code was already in TikZ Studio's own form. Nothing was guessed.");
-  else if (r.status === "matched" && usable) take("Matched: the import was redrawn with TeX and compared with your original, and the pictures match (" + seconds + " s).");
+  else if (r.status === "matched" && usable) take("Matched: the import was redrawn with TeX and compared with your original, and the pictures match (" + seconds + " s)." + remark);
   else if (r.status === "approximate" && usable) {
     importNote("");
     $("review-text").textContent = (r.message || "Something differs from your original.")
@@ -2653,7 +2654,7 @@ function finishImport(mine, r) {
     $("review-shots").replaceChildren(...[["Your original", r.original_png], ["Import result", r.candidate_png], ["Overlay", r.overlay_png]].map(([name, b]) =>
       h("figure", {}, png(b) ? h("img", { src: png(b), alt: name }) : h("p", {}, "No picture."), h("figcaption", {}, name))));
     const dialog = $("review");
-    $("accept").onclick = () => { dialog.close(); take("Approximate import, accepted by you."); };
+    $("accept").onclick = () => { dialog.close(); take("Approximate import, accepted by you." + remark); };
     const setAside = () => { if ($("importmsg").hidden) importNote("Import set aside. The canvas is unchanged."); };
     $("reject").onclick = () => { dialog.close(); setAside(); };
     dialog.onclose = setAside;                              // Escape closes it too

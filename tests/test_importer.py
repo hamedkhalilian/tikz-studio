@@ -218,6 +218,30 @@ class Arrowheads(unittest.TestCase):
         self.assertIn("could not be checked", res.message)
 
 
+@unittest.skipUnless(HAS_TEX, "needs pdflatex")
+class LooseTexts(unittest.TestCase):
+    """The pictures match, but the text no longer moves with its line."""
+
+    def result(self, *labels):
+        lines = "".join(f"\\draw[-Stealth] (a) -- node[{o}] {{yes}} (b);" for o in labels)
+        return import_tikz("\\begin{tikzpicture}\\node[draw] (a) at (0,0) {A};"
+                           "\\node[draw] (b) at (5,0) {B};" + lines + "\\end{tikzpicture}", None)
+
+    def test_a_text_off_the_middle_is_mentioned(self):
+        res = self.result("above, pos=0.25")
+        self.assertEqual(res.status, "matched")
+        self.assertIn("The text on the line from a to b is now a separate text", res.remark)
+        self.assertTrue(res.message.endswith(res.remark))
+
+    def test_several(self):
+        self.assertIn("2 texts", self.result("above, pos=0.25", "below, pos=0.75").remark)
+
+    def test_a_text_in_the_middle_belongs_to_its_line(self):
+        res = self.result("above")
+        self.assertEqual((res.status, res.remark), ("matched", ""))
+        self.assertEqual(res.scene["edges"][0]["label"], "yes")
+
+
 AB = r"\node[draw] (a) at (0,0) {Start}; \node[draw] (b) at (4,1) {Stop};"
 EDGE = r"\draw[->] (a) -- (b);"
 

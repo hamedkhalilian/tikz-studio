@@ -157,7 +157,7 @@ class _Reporting:
 def run_import(src, client, progress):
     progress("Checking whether this is TikZ Studio code")
     r = import_tikz(src, _Reporting(client, progress))
-    out = {"status": r.status, "scene": r.scene, "message": r.message,
+    out = {"status": r.status, "scene": r.scene, "message": r.message, "remark": r.remark,
            "score": r.diff.score if r.diff else None, "attempts": r.attempts,
            "original_png": None, "candidate_png": None, "overlay_png": None}
     if r.status != "exact":                      # exact needs no judging

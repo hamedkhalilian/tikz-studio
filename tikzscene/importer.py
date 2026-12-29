@@ -46,6 +46,7 @@ class Draft:
     on_line: dict = field(default_factory=dict)    # id -> (from, to): a text on that line
     notes: list = field(default_factory=list)      # what a scene cannot express
     texts: dict = field(default_factory=dict)      # slot -> the text, where TeX could tell it
+    loose: list = field(default_factory=list)      # ids in on_line whose line became an edge
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,7 @@ class ImportResult:
     diff: Any                      # oracle.Diff or None
     attempts: list                 # one dict per LLM call
     message: str                   # plain English for the user
+    remark: str = ""               # its last part: looks right, but will not behave so
 
 
 def import_tikz(src: str, client, max_attempts: int = 3, render: Callable = None,
@@ -181,23 +183,25 @@ def import_tikz(src: str, client, max_attempts: int = 3, render: Callable = None
                            {"role": "user", "content": _feedback(log["problems"])}]
     # "matched" and "the only difference" are promises. They are given only if TeX
     # saw nothing that a scene cannot express: the oracle's eyes are not that good.
+    remark = _loose(draft)
+    also = [remark] * bool(remark)
     if done and not notes:
         if done == "matched":
-            return ImportResult("matched", best[0], best[1], attempts,
-                                "Imported. The result was compiled and looks the same as the original.")
-        return ImportResult("approximate", best[0], best[1], attempts, _TIPS[done])
+            return ImportResult("matched", best[0], best[1], attempts, " ".join(
+                ["Imported. The result was compiled and looks the same as the original."] + also), remark)
+        return ImportResult("approximate", best[0], best[1], attempts, " ".join([_TIPS[done]] + also), remark)
     if best is not None:
         why = [best[1].hint] if not done and best[1].hint else []
         why += [f"The text of {key} could not be read." for key in best[2]] + _sentences(notes)
         if done in _TIPS:
             why.append("The style of the arrowheads may differ, too: TikZ Studio always draws its own.")
         return ImportResult("approximate", best[0], best[1], attempts, " ".join(
-            ["Imported, but not exactly: compare the two pictures before you use it."] + why))
+            ["Imported, but not exactly: compare the two pictures before you use it."] + why + also), remark)
     if rough is not None:
         return ImportResult("approximate", rough[0], rough[1], attempts, " ".join(
             ["Only partly imported, and the difference is easy to see: compare the two pictures and decide "
              "whether it is a useful start."] + [rough[1].hint] * bool(rough[1].hint)
-            + [f"The text of {key} could not be read." for key in rough[2]] + _sentences(notes)))
+            + [f"The text of {key} could not be read." for key in rough[2]] + _sentences(notes) + also), remark)
     return ImportResult("render-only", None, None, attempts,
                         " ".join([_why_not(attempts)] + _sentences(notes)))
 
@@ -228,6 +232,18 @@ def with_our_arrowheads(document):
         from .render import RenderError
         raise RenderError("tex", "no \\begin{document} found")
     return changed
+
+
+def _loose(draft):
+    """The picture can match although a text no longer belongs to its arrow."""
+    if not draft or not draft.loose:
+        return ""
+    if len(draft.loose) == 1:
+        a, b = draft.on_line[draft.loose[0]]
+        return (f"The text on the line from {a} to {b} is now a separate text: "
+                "it stays where it is when you move the line.")
+    return (f"{len(draft.loose)} texts on lines are now separate texts: "
+            "they stay where they are when you move the lines.")
 
 
 def _sentences(notes):
@@ -948,7 +964,7 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
         return _touching(_xy(s[2:]), boxes)
 
     names = {n["id"]: _source_name(r) for n, r in zip(nodes, texts)}
-    on_line = {}
+    on_line, loose = {}, []
 
     def text_node(r, ends):
         nodes.append(_draft_node(r, use.get(("n", r[1])), corners[r[1]], taken, notes, odd_paint))
@@ -1003,6 +1019,7 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
                 side = 0 if "label" in e or styled else _side(lab, corners[lab[1]][0], e.get("bend"))
                 if side == 0:              # not where our edge labels go: a text of its own
                     text_node(lab, (end(s[2]), end(s[3])))
+                    loose.append(nodes[-1]["id"])
                     continue
                 e["label"] = _template(lab, f"the text on {where}", notes)
                 if any(abs(float(v) - one) > 0.001 for v, one in zip(lab[22].split(","), (1, 0, 0, 1))):
@@ -1030,7 +1047,7 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
             return cells[groups.index(m[1])].get((int(m[2]), int(m[3])))
         return _read_text(r[24])
     known = {key: text_of(told[id(o)]) for key, o in _slots(scene).items() if id(o) in told}
-    return Draft(scene, names, on_line, notes, {k: v for k, v in known.items() if v})
+    return Draft(scene, names, on_line, notes, {k: v for k, v in known.items() if v}, loose)
 
 
 def _source_name(r):
