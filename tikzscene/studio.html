@@ -96,6 +96,8 @@ main{flex:1 1 auto;display:flex;min-height:0}
 .hint{position:absolute;left:50%;top:12px;transform:translateX(-50%);max-width:calc(100% - 24px);width:max-content;padding:5px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);line-height:1.45;text-align:center;pointer-events:none}
 .hint[data-at=bottom]{top:auto;bottom:13px;max-width:calc(100% - 400px)}
 .readout{position:absolute;pointer-events:none;background:#1F3A5F;color:#fff;font-family:var(--mono);font-size:11px;padding:2px 6px;border-radius:5px;white-space:nowrap;transform:translate(-50%,-100%)}
+.clashes{position:absolute;left:12px;bottom:54px;height:28px;padding:0 11px;border:1px solid var(--amber);border-radius:14px;background:var(--panel);color:var(--ink);cursor:pointer;font-size:12.5px}
+.clashes:hover{background:var(--hover)}
 .zoom{position:absolute;left:12px;bottom:12px;display:flex;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .zoom button{border:0;background:transparent;min-width:34px;height:32px;padding:0 9px;cursor:pointer;font-variant-numeric:tabular-nums}
 .zoom button:hover{background:var(--hover)} .zoom button:focus-visible{outline-offset:-2px}
@@ -197,6 +199,7 @@ dialog .actions{justify-content:flex-end;margin:0}
     <button class="tool" data-tool="rounded" title="Box with round corners (O): drag, or click for a default size. Double-click or Shift+O: stays on for several." aria-label="Rounded rectangle"><svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="12" rx="4.5"/></svg><span>Rounded</span></button>
     <button class="tool" data-tool="circle" title="Circle (C). Double-click or Shift+C: stays on for several." aria-label="Circle"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/></svg><span>Circle</span></button>
     <button class="tool" data-tool="ellipse" title="Ellipse (E). Double-click or Shift+E: stays on for several." aria-label="Ellipse"><svg class="i" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="6"/></svg><span>Ellipse</span></button>
+    <button class="tool" data-tool="diamond" title="Diamond, for a decision (D). Double-click or Shift+D: stays on for several." aria-label="Diamond"><svg class="i" viewBox="0 0 24 24"><path d="M12 4.500L21 12l-9 7.500L3 12z"/></svg><span>Diamond</span></button>
     <button class="tool" data-tool="text" title="Text without a border (T). Double-click or Shift+T: stays on for several." aria-label="Text"><svg class="i" viewBox="0 0 24 24"><path d="M6 6h12M12 6v12M9.5 18h5"/></svg><span>Text</span></button>
     <button class="tool" data-tool="edge" title="Arrow (G): drag from one shape to another. Double-click or Shift+G: stays on for several." aria-label="Edge"><svg class="i" viewBox="0 0 24 24"><circle cx="5.5" cy="18.5" r="2.2"/><path d="M7.5 16.5L19 5M12 5h7v7"/></svg><span>Arrow</span></button>
   </div>
@@ -236,6 +239,7 @@ dialog .actions{justify-content:flex-end;margin:0}
     <div class="hint" id="hint" role="status" hidden></div>
     <div class="readout" id="readout" hidden></div>
     <div class="inline" id="inline" hidden><input type="text" aria-label="Label (TeX)" spellcheck="false"><div class="err" role="alert" hidden></div></div>
+    <button class="clashes" id="clashes" title="Texts, shapes or arrows lie on each other. Click to see them one by one." hidden></button>
     <div class="zoom" role="group" aria-label="Zoom">
       <button id="zout" aria-label="Zoom out">−</button><button id="zreset" title="Zoom to 100 %"></button><button id="zin" aria-label="Zoom in">+</button><button id="fit" title="Fit the figure to the view (F)">Fit</button>
     </div>
@@ -286,15 +290,15 @@ const VERSION = 1;
 const HEADER = "% TikZ Studio v1 -- needs \\usetikzlibrary{arrows.meta,shapes.geometric}";
 const BEGIN = "\\begin{tikzpicture}[>=Stealth]";
 const END = "\\end{tikzpicture}";
-const SHAPES = ["rectangle", "circle", "ellipse"];
+const SHAPES = ["rectangle", "circle", "ellipse", "diamond"];
 const WIDTHS = ["ultra thin", "very thin", "semithick", "thick", "very thick", "ultra thick"];
 const ARROWS = ["->", "<-", "<->"];
-const XY_MAX = 500, SIZE_MAX = 300, BEND_MAX = 90, LABEL_MAX = 400, LINE_MAX = 120, PAD_MAX = 40;
+const XY_MAX = 500, SIZE_MAX = 300, BEND_MAX = 90, LABEL_MAX = 400, LINE_MAX = 120, PAD_MAX = 40, ASPECT = [5, 50], POS = [5, 95];
 const NAMED = new Map([["#000000", "black"], ["#FFFFFF", "white"]]);
 const NAMED_INV = new Map([["black", "#000000"], ["white", "#FFFFFF"]]);
 const NODE_KEYS = new Set(["id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill",
-  "textcolor", "width", "rounded", "label"]);
-const EDGE_KEYS = new Set(["from", "to", "arrow", "bend", "color", "width", "dashed", "label"]);
+  "textcolor", "width", "rounded", "aspect", "label"]);
+const EDGE_KEYS = new Set(["from", "to", "arrow", "bend", "color", "width", "dashed", "label", "pos"]);
 const CURVE_LIMIT_PT = 1000, PT_PER_MM = 72.27 / 25.4;
 const CHAR_PT = 10.5, SEP_PT = 3.3333, LINE_PT = 12.0, EDGE_PT = 2.0;
 
@@ -347,6 +351,7 @@ function cmToMm(s) {
   const v = Number(m[2]) * 10 + Number(m[3] || 0);
   return m[1] && v ? -v : v;                              // never -0
 }
+const percent = v => "0." + String(v).padStart(2, "0").replace(/0$/, "");       // 30 -> 0.3, 5 -> 0.05
 const colorName = hex6 => NAMED.get(hex6) || "c" + hex6.slice(1);
 function colorHex(name) {
   if (NAMED_INV.has(name)) return NAMED_INV.get(name);
@@ -390,6 +395,7 @@ function nodeExtentPt(n) {
   let w = labelChars(n.label || "") * labelBig(n.label || "") * CHAR_PT + sep, h = LINE_PT + sep;
   if (n.shape === "ellipse") { w *= Math.sqrt(2); h *= Math.sqrt(2); }
   else if (n.shape === "circle") w = h = Math.hypot(w, h);
+  else if (n.shape === "diamond") { const a = (has(n, "aspect") ? n.aspect : 10) / 10; [w, h] = [w + a * h, h + w / a]; }
   w = Math.max(w, (n.minw || 0) * PT_PER_MM);
   h = Math.max(h, (n.minh || 0) * PT_PER_MM);
   if (n.shape === "circle") w = h = Math.max(w, h);
@@ -439,6 +445,11 @@ function checkNode(p, w, n, ids, good) {
     if (n.rounded !== true) p.push(w + ".rounded: store true or omit the field");
     if (n.shape !== "rectangle") p.push(w + ".rounded: rectangles only");
   }
+  if (has(n, "aspect")) {
+    checkInt(p, w + ".aspect", n.aspect, ...ASPECT);
+    if (n.aspect === 10) p.push(w + ".aspect: 10 is the TikZ default -- omit the field");
+    if (n.shape !== "diamond") p.push(w + ".aspect: diamonds only");
+  }
   if (has(n, "label")) checkLabel(p, w + ".label", n.label);
   if (ok && p.length === before) good.set(n.id, n);
 }
@@ -471,6 +482,11 @@ function checkEdge(p, w, e, ids, good) {
   if (has(e, "width") && !WIDTHS.includes(e.width)) p.push(w + ".width: one of " + WIDTHS.join(", "));
   if (has(e, "dashed") && e.dashed !== true) p.push(w + ".dashed: store true or omit the field");
   if (has(e, "label")) checkLabel(p, w + ".label", e.label);
+  if (has(e, "pos")) {
+    checkInt(p, w + ".pos", e.pos, ...POS);
+    if (e.pos === 50) p.push(w + ".pos: 50 is the middle, the default -- omit the field");
+    if (!has(e, "label")) p.push(w + ".pos: needs 'label' -- it says where the label sits");
+  }
 }
 function checkFields(p, w, obj, allowed, required) {
   if (!isObject(obj)) { p.push(w + ": must be an object"); return false; }
@@ -518,6 +534,7 @@ const bracket = opts => opts.length ? "[" + opts.join(", ") + "]" : "";
 function nodeTikz(n) {
   const o = [];
   if (n.shape !== "rectangle") o.push(n.shape);
+  if (has(n, "aspect")) o.push("aspect=" + mmToCm(n.aspect));             // tenths, as with lengths
   if (has(n, "draw")) o.push(n.draw === "#000000" ? "draw" : "draw=" + colorName(n.draw));
   if (has(n, "fill")) o.push("fill=" + colorName(n.fill));
   if (has(n, "textcolor")) o.push("text=" + colorName(n.textcolor));
@@ -539,7 +556,7 @@ function edgeTikz(e) {
   if (has(e, "width")) o.push(e.width);
   if (e.dashed) o.push("dashed");
   const conn = !has(e, "bend") ? "--" : e.bend > 0 ? "to[bend left=" + e.bend + "]" : "to[bend right=" + -e.bend + "]";
-  const label = has(e, "label") ? " node[midway, auto] {" + e.label + "}" : "";
+  const label = has(e, "label") ? " node[" + (has(e, "pos") ? "pos=" + percent(e.pos) : "midway") + ", auto] {" + e.label + "}" : "";
   return "\\draw" + bracket(o) + " (" + e.from + ") " + conn + label + " (" + e.to + ");";
 }
 function wrapDocument(tikz) {
@@ -552,7 +569,7 @@ const COLOUR_RE = /^\\definecolor\{c([0-9A-F]{6})\}\{HTML\}\{([0-9A-F]{6})\}$/;
 const NODE_RE = /^\\node(?:\[([^\]]*)\])? \(([a-z][a-z0-9]*)\) at \((-?\p{Nd}+(?:\.\p{Nd}+)?),(-?\p{Nd}+(?:\.\p{Nd}+)?)\) (?=\{)/u;
 const DRAW_RE = /^\\draw(?:\[([^\]]*)\])? \(([a-z][a-z0-9]*)\) (?:--|to\[bend (left|right)=(\p{Nd}+)\])/u;
 const TARGET_RE = /^ \(([a-z][a-z0-9]*)\);$/;
-const EDGE_LABEL = " node[midway, auto] ";
+const EDGE_LABEL = /^ node\[(?:midway|pos=0\.([0-9]{1,2})), auto\] /;
 
 function fromTikz(src) {
   const lines = splitLines(src).map((s, k) => ({ s: strip(s), no: k + 1 }))
@@ -625,7 +642,8 @@ function parseNode(s, defined) {
   if (!m) throw new NotOurDialect("not a TikZ Studio node: " + s);
   const n = { id: m[2], shape: "rectangle", x: parseMm(m[3]), y: parseMm(m[4]) };
   for (const o of splitOptions(m[1])) {
-    if (o === "circle" || o === "ellipse") n.shape = o;
+    if (o === "circle" || o === "ellipse" || o === "diamond") n.shape = o;
+    else if (/^aspect=[0-9](?:\.[0-9])?$/.test(o)) n.aspect = parseMm(o.slice(7));
     else if (o === "draw") n.draw = "#000000";
     else if (o.startsWith("draw=")) n.draw = parseColour(o.slice(5), defined);
     else if (o.startsWith("fill=")) n.fill = parseColour(o.slice(5), defined);
@@ -647,8 +665,9 @@ function parseEdge(s, defined) {
   const m = DRAW_RE.exec(s);
   if (!m) throw new NotOurDialect("not a TikZ Studio edge: " + s);
   let rest = s.slice(m[0].length), label, j;
-  if (rest.startsWith(EDGE_LABEL)) {
-    [label, j] = parseGroup(rest, EDGE_LABEL.length);
+  const at = EDGE_LABEL.exec(rest);
+  if (at) {
+    [label, j] = parseGroup(rest, at[0].length);
     if (!label) throw new NotOurDialect("empty edge label");
     rest = rest.slice(j);
   }
@@ -667,6 +686,7 @@ function parseEdge(s, defined) {
     else throw new NotOurDialect("unknown edge option " + quote(o));
   }
   if (label !== undefined) e.label = label;
+  if (at && at[1]) e.pos = Number(at[1].padEnd(2, "0"));
   return e;
 }
 /* END CORE */
@@ -1127,6 +1147,7 @@ function halfSize(n, ignoreMinimum) {
   if (n.shape === "circle") hw = hh = Math.max(Math.hypot(hw, hh), mw, mh);
   else {
     if (n.shape === "ellipse") { hw *= 1.4142136; hh *= 1.4142136; }
+    if (n.shape === "diamond") { const a = (n.aspect || 10) / 10; [hw, hh] = [hw + a * hh, hh + hw / a]; }
     hw = Math.max(hw, mw);
     hh = Math.max(hh, mh);
   }
@@ -1140,6 +1161,7 @@ function borderPoint(n, dx, dy) {
   if (len < 1e-9) return { x: n.x, y: n.y + b };
   const t = n.shape === "rectangle"
     ? Math.min(Math.abs(dx) < 1e-9 ? Infinity : a / Math.abs(dx), Math.abs(dy) < 1e-9 ? Infinity : b / Math.abs(dy))
+    : n.shape === "diamond" ? 1 / (Math.abs(dx) / a + Math.abs(dy) / b)
     : 1 / Math.hypot(dx / a, dy / b);
   return { x: n.x + dx * t, y: n.y + dy * t };
 }
@@ -1164,10 +1186,12 @@ function curvePoint(c, t) {
   const s = 1 - t, k = [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t], P = [c.p0, c.p1, c.p2, c.p3];
   return { x: P.reduce((v, p, i) => v + p.x * k[i], 0), y: P.reduce((v, p, i) => v + p.y * k[i], 0) };
 }
-function midTangent(c) {
+function tangent(c, t) {
   let dx, dy;
-  if (c.p1) { dx = c.p3.x + c.p2.x - c.p1.x - c.p0.x; dy = c.p3.y + c.p2.y - c.p1.y - c.p0.y; }
-  else { dx = c.p3.x - c.p0.x; dy = c.p3.y - c.p0.y; }
+  if (c.p1) {
+    const s = 1 - t, k = [-s * s, s * s - 2 * s * t, 2 * s * t - t * t, t * t], P = [c.p0, c.p1, c.p2, c.p3];
+    dx = P.reduce((v, p, i) => v + p.x * k[i], 0); dy = P.reduce((v, p, i) => v + p.y * k[i], 0);
+  } else { dx = c.p3.x - c.p0.x; dy = c.p3.y - c.p0.y; }
   const len = Math.hypot(dx, dy) || 1;
   return [dx / len, dy / len];
 }
@@ -1192,7 +1216,7 @@ function edgeGeometry(e, a, b) {
   if (e.arrow === "<-" || e.arrow === "<->") cut("p0", c.p1 || c.p3);
   let label = null;
   if (e.label) {                                      // `auto`: \tikz@auto@anchor
-    const [tx, ty] = midTangent(c), m = curvePoint(c, 0.5), L = layoutLabel(e.label);
+    const t = (e.pos || 50) / 100, [tx, ty] = tangent(c, t), m = curvePoint(c, t), L = layoutLabel(e.label);
     const hw = (L.w / 2 + INNER_SEP + lw / 2) * PT, hh = ((L.h + L.d) / 2 + INNER_SEP + lw / 2) * PT;
     let sx, sy;                                       // which way the label moves off the line
     if (tx > 0.05) { sy = 1; sx = ty > 0.05 ? -1 : ty < -0.05 ? 1 : 0; }
@@ -1242,6 +1266,7 @@ function pushUndo(before, text) {
 function commit(change, tag) {
   const before = JSON.stringify(scene), next = JSON.parse(before);
   change(next);
+  for (const e of next.edges) if (!has(e, "label")) delete e.pos;       // it says where the label sits
   const problem = problemOf(next);
   if (problem) return problem;
   if (JSON.stringify(next) === before) return null;
@@ -1331,6 +1356,10 @@ function drawLabel(box, x, y, color, parent, back) {
 }
 function outline(n, grow, attrs, parent) {
   const { hw, hh } = halfSize(n), w = hw + grow, h = hh + grow;
+  if (n.shape === "diamond") {             // TikZ draws it 0.41 outer sep inside its size
+    const inset = 0.4142 * lineWidthPt(n) / 2 * PT, a = w - inset, b = h - inset;
+    return el("polygon", { points: [[a, 0], [0, b], [-a, 0], [0, -b]].map(([dx, dy]) => X(n.x + dx) + "," + Y(n.y + dy)).join(" "), ...attrs }, parent);
+  }
   if (n.shape !== "rectangle") return el("ellipse", { cx: X(n.x), cy: Y(n.y), rx: X(w), ry: X(h), ...attrs }, parent);
   const r = n.rounded ? Math.min(ROUNDED * PT, w, h) : 0;
   return el("rect", { x: X(n.x - w), y: Y(n.y + h), width: X(2 * w), height: X(2 * h), rx: r ? X(r) : null, ...attrs }, parent);
@@ -1420,7 +1449,8 @@ function renderOverlay(world) {
   if (overlay.box) {
     const [a, b] = overlay.box, x = Math.min(a.x, b.x), y = Math.max(a.y, b.y), w = Math.abs(a.x - b.x), h = Math.abs(a.y - b.y);
     const at = { class: "rubber", "stroke-width": px(1.5), style: "stroke-dasharray:" + px(5) + " " + px(4) };
-    if (overlay.round) el("ellipse", { cx: X(x + w / 2), cy: Y(y - h / 2), rx: X(w / 2), ry: X(h / 2), ...at }, g);
+    if (overlay.diamond) el("polygon", { points: [[x, y - h / 2], [x + w / 2, y], [x + w, y - h / 2], [x + w / 2, y - h]].map(p => X(p[0]) + "," + Y(p[1])).join(" "), ...at }, g);
+    else if (overlay.round) el("ellipse", { cx: X(x + w / 2), cy: Y(y - h / 2), rx: X(w / 2), ry: X(h / 2), ...at }, g);
     else el("rect", { x: X(x), y: Y(y), width: X(w), height: X(h), rx: overlay.corners ? X(Math.min(ROUNDED * PT, w / 2, h / 2)) : null, ...at }, g);
   }
 }
@@ -1429,6 +1459,7 @@ function render() {
   selEdges = new Set([...selEdges].filter(k => k < scene.edges.length));
   if (pendingFrom && !nodeById(pendingFrom)) pendingFrom = null;
   renderCanvas();
+  showClashes();
   renderInspector();
   renderCode();
   $("undo").disabled = !undoStack.length;
@@ -1470,6 +1501,81 @@ function fit() {
   renderCanvas();
 }
 
+/* ===================== what lies on what =====================
+   Plane geometry on the canvas's own measures, so an estimate like the canvas itself.
+   Meant on purpose, and not reported: a frame around other shapes, and lines that
+   only cross each other. A touch of a fifth of a millimetre does not count. */
+const SLACK = 0.2;
+function region(x, y, hw, hh, shape) {       // a shape, or the box of a text; a little smaller than drawn
+  const a = Math.max(hw - SLACK, 0.1), b = Math.max(hh - SLACK, 0.1);
+  const norm = shape === "diamond" ? (u, v) => u + v : shape === "rectangle" ? Math.max : Math.hypot;
+  const r = { box: shape === "rectangle" && [x - a, x + a, y - b, y + b], has: q => norm(Math.abs(q.x - x) / a, Math.abs(q.y - y) / b) <= 1, points: [{ x, y }] };
+  for (let k = 0; k < 40; k++) {
+    const u = Math.cos(k * Math.PI / 20), v = Math.sin(k * Math.PI / 20), t = 1 / norm(Math.abs(u), Math.abs(v));
+    r.points.push({ x: x + u * t * a, y: y + v * t * b });
+  }
+  return r;
+}
+const touches = (r, s) => !!r && !!s && (r.box && s.box
+  ? r.box[0] < s.box[1] && s.box[0] < r.box[1] && r.box[2] < s.box[3] && s.box[2] < r.box[3]
+  : r.points.some(s.has) || s.points.some(r.has));
+const inside = (r, s) => r.points.every(s.has);
+/* Lies r on the body or the text of node s? Wholly inside, only the text counts. */
+const covers = (r, s) => inside(r, s.body) || inside(s.body, r) ? touches(r, s.text) || touches(s.body, r.text) : touches(r, s.body);
+function textRegion(x, y, label) {
+  const L = layoutLabel(label);
+  return region(x, y, L.w / 2 * PT, (L.h + L.d) / 2 * PT, "rectangle");
+}
+function findClashes(s) {
+  const out = [], parts = s.nodes.map(n => {
+    const { hw, hh } = halfSize(n), text = n.label ? textRegion(n.x, n.y, n.label) : null;
+    return { n, text, body: n.draw || n.fill ? region(n.x, n.y, hw, hh, n.shape) : text };
+  }).filter(p => p.body);
+  if (parts.length * (parts.length + s.edges.length) > 40000) return out;             // stay quick
+  const lines = s.edges.map((e, k) => {
+    const q = edgeGeometry(e, nodeById(e.from, s), nodeById(e.to, s)), dots = [];
+    for (let i = 1; i < 60; i++) dots.push(curvePoint(q.curve, i / 60));
+    return { e, k, dots, text: q.label && textRegion(q.label.x, q.label.y, e.label) };
+  });
+  parts.forEach((a, i) => parts.slice(i + 1).forEach(b => {
+    if (covers(Object.assign(Object.create(a.body), { text: a.text }), b)) out.push({ nodes: [a.n.id, b.n.id], edges: [] });
+  }));
+  for (const l of lines) {
+    const { e, k } = l, ends = [e.from, e.to].map(id => nodeById(id, s));
+    for (const p of parts) {
+      if (l.text && covers(l.text, p)) out.push({ nodes: [p.n.id], edges: [k], label: k });
+      if (e.from === p.n.id || e.to === p.n.id) continue;
+      const area = ends.some(p.body.has) ? p.text : p.body;                           // an end inside: a frame
+      if (area && l.dots.some(area.has)) out.push({ nodes: [p.n.id], edges: [k] });
+    }
+    for (const o of lines) {
+      if (o.k > k && touches(l.text, o.text)) out.push({ nodes: [], edges: [k, o.k], label: k, other: o.k });
+      if (o.k !== k && l.text && o.dots.some(l.text.has)) out.push({ nodes: [], edges: [k, o.k], label: k });
+    }
+  }
+  return out;
+}
+let clashes = [], shownClash = -1;
+function showClashes() {
+  clashes = findClashes(scene);
+  const b = $("clashes");
+  b.hidden = !clashes.length;
+  b.textContent = clashes.length + (clashes.length === 1 ? " overlap" : " overlaps");
+}
+/* The first place along the line, on either side, where the label meets nothing. */
+function freeSpot(k) {
+  let best = null, least = Infinity;
+  for (const pos of [50, 40, 60, 30, 70, 20, 80, 10, 90]) for (const other of [false, true]) {
+    const s = clone(scene), e = s.edges[k];
+    setOrDrop(e, "pos", pos === 50 ? 0 : pos);
+    if (other) otherSide(e);
+    const n = findClashes(s).filter(c => c.label === k || c.other === k).length;
+    if (n < least) { least = n; best = e; }
+  }
+  commitOrToast(s => { s.edges[k] = best; });
+  if (least) toast("There is no free spot along this line. Move a shape, or bend the arrow.");
+}
+
 /* ===================== gestures ===================== */
 let gesture = null, spaceDown = false;
 const pointers = new Map();
@@ -1483,7 +1589,7 @@ function hitNode(p, except, exact) {          // topmost node under p; small nod
     if (n.id === except) continue;
     const { hw, hh } = halfSize(n), slack = exact && Math.max(hw, hh) > tol ? 0 : tol;   // a dot always gets it
     const dx = Math.abs(p.x - n.x) / (hw + slack), dy = Math.abs(p.y - n.y) / (hh + slack);
-    if (n.shape === "rectangle" ? dx <= 1 && dy <= 1 : dx * dx + dy * dy <= 1) return n.id;
+    if (n.shape === "rectangle" ? dx <= 1 && dy <= 1 : n.shape === "diamond" ? dx + dy <= 1 : dx * dx + dy * dy <= 1) return n.id;
   }
   return null;
 }
@@ -1494,6 +1600,23 @@ function nodeUnderEdge(p, e) {
   if (!n) return null;
   const { hw, hh } = halfSize(n), inside = q => q.id !== id && Math.abs(q.x - n.x) <= hw && Math.abs(q.y - n.y) <= hh;
   return inside(nodeById(e.from)) && inside(nodeById(e.to)) ? null : id;
+}
+/* The words themselves, not the free space around them: what lies there stays in reach. */
+function labelUnder(p, k) {
+  const e = scene.edges[k], l = edgeGeometry(e, nodeById(e.from), nodeById(e.to)).label, sep = INNER_SEP / 2 * PT;
+  return l && Math.abs(p.x - l.x) <= l.hw - sep && Math.abs(p.y - l.y) <= l.hh - sep ? l : null;
+}
+/* A label slides along its line and changes over to the other side with the mouse. */
+function slideLabel(s, e, at, step) {
+  const c = edgeCurve(nodeById(e.from, s), nodeById(e.to, s), e.bend);
+  let best = 50, dist = Infinity;
+  for (let v = POS[0]; v <= POS[1]; v += step) {
+    const m = curvePoint(c, v / 100), d = Math.hypot(m.x - at.x, m.y - at.y);
+    if (d < dist - 1e-9) { dist = d; best = v; }
+  }
+  const m = curvePoint(c, best / 100), [tx, ty] = tangent(c, best / 100);
+  setOrDrop(e, "pos", best === 50 ? 0 : best);
+  if (tx * (at.y - m.y) - ty * (at.x - m.x) < -1) otherSide(e);
 }
 /* Apply `change` to the scene as it was when the gesture began. */
 function live(change) {
@@ -1570,7 +1693,11 @@ canvas.addEventListener("pointerdown", ev => {
   }
   const hit = ev.target.closest("[data-node],[data-edge]");
   const under = !hit ? hitNode(p, null, true) : hit.getAttribute("data-node") || (ev.target.tagName === "path" && nodeUnderEdge(p, scene.edges[hit.getAttribute("data-edge")]));
-  if (under) {
+  const k = hit && hit.getAttribute("data-edge"), text = k !== null && tool === "select" && !ev.shiftKey && labelUnder(p, k);
+  if (text) {
+    startGesture({ type: "label", edge: Number(k), dx: text.x - p.x, dy: text.y - p.y }, ev);
+    select([], [Number(k)]);
+  } else if (under) {
     const id = under, was = selNodes.has(id);
     startGesture({ type: "move", id, start: p, toggle: ev.shiftKey && was, narrow: !ev.shiftKey && was }, ev);
     if (ev.shiftKey) select([...selNodes, id], selEdges);
@@ -1612,7 +1739,7 @@ canvas.addEventListener("pointermove", ev => {
       const m = Math.max(Math.abs(g.cur.x - g.start.x), Math.abs(g.cur.y - g.start.y));
       g.cur = { x: g.start.x + (g.cur.x < g.start.x ? -m : m), y: g.start.y + (g.cur.y < g.start.y ? -m : m) };
     }
-    overlay = { box: [g.start, g.cur], round: tool === "circle" || tool === "ellipse", corners: tool === "rounded" };
+    overlay = { box: [g.start, g.cur], round: tool === "circle" || tool === "ellipse", diamond: tool === "diamond", corners: tool === "rounded" };
     renderCanvas();
     readout(mmToCm(Math.abs(g.cur.x - g.start.x)) + " × " + mmToCm(Math.abs(g.cur.y - g.start.y)) + " cm", (g.start.x + g.cur.x) / 2, Math.max(g.start.y, g.cur.y));
   } else if (g.type === "resize") resizeNode(g, p, step);
@@ -1620,6 +1747,10 @@ canvas.addEventListener("pointermove", ev => {
     live(s => setOrDrop(s.edges[g.edge], "bend", nearestBend(s, s.edges[g.edge], p, step)));
     const e = scene.edges[g.edge], m = edgeGeometry(e, nodeById(e.from), nodeById(e.to)).mid;
     readout(e.bend ? "bend " + (e.bend > 0 ? "left " : "right ") + Math.abs(e.bend) + "°" : "straight", m.x, m.y);
+  } else if (g.type === "label") {
+    live(s => slideLabel(s, s.edges[g.edge], { x: p.x + g.dx, y: p.y + g.dy }, step));
+    const e = scene.edges[g.edge], l = edgeGeometry(e, nodeById(e.from), nodeById(e.to)).label;
+    readout(e.pos ? e.pos + " % of the way" : "in the middle", l.x, l.y + l.hh);
   } else if (g.type === "end") {
     const e = scene.edges[g.edge], other = nodeById(e[g.end === "from" ? "to" : "from"]);
     const id = hitNode(p, other.id);
@@ -1673,6 +1804,7 @@ function finishPointer(ev) {
     if (g.toggle) selNodes.delete(g.id);
     else if (g.narrow) { selNodes = new Set([g.id]); selEdges = new Set(); }
   }
+  if (g.type === "label" && g.moved) learn("edgepos");
   if (g.type === "marquee" && !g.moved) { selNodes = new Set(g.keepN); selEdges = new Set(g.keepE); }
   endGesture();
 }
@@ -1767,14 +1899,16 @@ function nearestBend(s, e, p, step) {
   }
   return best;
 }
+const WIDE = 20;                       // a new diamond is twice as wide as high: texts are
 function createNode(g) {
   const click = !g.moved || (Math.abs(g.cur.x - g.start.x) < 2 && Math.abs(g.cur.y - g.start.y) < 2);
   const shape = tool === "text" || tool === "rounded" ? "rectangle" : tool, [id] = freshIds(scene, 1);
   const n = { id, shape, x: g.start.x, y: g.start.y };
   if (tool === "text") n.label = "text"; else n.draw = NAVY;
   if (tool === "rounded") n.rounded = true;
+  if (tool === "diamond") n.aspect = WIDE;
   let w = Math.abs(g.cur.x - g.start.x), h = Math.abs(g.cur.y - g.start.y);
-  if (click) [w, h] = { rectangle: [30, 10], rounded: [30, 10], circle: [15, 15], ellipse: [30, 15], text: [0, 0] }[tool];
+  if (click) [w, h] = { rectangle: [30, 10], rounded: [30, 10], circle: [15, 15], ellipse: [30, 15], diamond: [30, 15], text: [0, 0] }[tool];
   else {                                                   // an even size puts the centre on whole mm
     if (w % 2) w++;
     if (h % 2) h++;
@@ -1830,6 +1964,7 @@ function hintNow() {                          // [what it teaches, text]; null t
   if (tool === "edge") return ["edge", scene.nodes.length < 2 ? "Draw two shapes first, then join them with an arrow" : "Drag from one shape to another"];
   if (tool === "text") return ["text", "Click where the text should go"];
   if (tool !== "select") return ["shape", "Drag to draw, or click for a standard size"];
+  if (selEdges.size === 1 && !selNodes.size && scene.edges[[...selEdges][0]].label) return ["edgepos", "Drag the text to move it along the arrow or to its other side"];
   if (selEdges.size === 1 && !selNodes.size) return ["edgelabel", "Double-click to label the arrow, pull its dot to bend it"];
   if (selNodes.size === 1 && !selEdges.size) return ["label", nodeById([...selNodes][0]).label ? "Double-click to change the text" : "Double-click to write in it"];
   if (scene.nodes.length && !selNodes.size && !selEdges.size) return ["label", "Double-click a shape to write in it"];
@@ -1948,7 +2083,9 @@ function reorder(front) {
     s.nodes = front ? rest.concat(mine) : mine.concat(rest);
   });
 }
-function reverseEdge(e) { [e.from, e.to] = [e.to, e.from]; if (e.bend) e.bend = -e.bend; }
+/* `auto` puts a label on the left: the other side is the other direction. */
+function otherSide(e) { reverseEdge(e); if (e.arrow === "->") e.arrow = "<-"; else if (e.arrow === "<-") e.arrow = "->"; }
+function reverseEdge(e) { [e.from, e.to] = [e.to, e.from]; if (e.bend) e.bend = -e.bend; if (e.pos) e.pos = 100 - e.pos; }
 
 /* ===================== inspector ===================== */
 let inspectorKey = null, fields = [], fieldNo = 0;
@@ -2069,7 +2206,7 @@ function colourField(caption, o) {
 const action = (text, run, cls) => h("button", { type: "button", class: "btn " + (cls || ""), onclick: run }, text);
 const iconAction = (name, d, run) => h("button", { type: "button", class: "btn icon", title: name, "aria-label": name, onclick: run }, icon(d));
 const WIDTH_OPTIONS = [["ultra thin", "ultra thin"], ["very thin", "very thin"], ["", "thin"], ["semithick", "semithick"], ["thick", "thick"], ["very thick", "very thick"], ["ultra thick", "ultra thick"]];
-const SHAPE_ICONS = [["rectangle", "Rectangle", "M4 6h16v12H4z"], ["circle", "Circle", "M12 4.5a7.5 7.5 0 1 0 .01 0z"], ["ellipse", "Ellipse", "M12 6c5 0 9 2.700 9 6s-4 6-9 6-9-2.700-9-6 4-6 9-6z"]];
+const SHAPE_ICONS = [["rectangle", "Rectangle", "M4 6h16v12H4z"], ["circle", "Circle", "M12 4.5a7.5 7.5 0 1 0 .01 0z"], ["ellipse", "Ellipse", "M12 6c5 0 9 2.700 9 6s-4 6-9 6-9-2.700-9-6 4-6 9-6z"], ["diamond", "Diamond", "M12 5l9 7-9 7-9-7z"]];
 const ARROW_ICONS = [["", "Plain line", "M3 12h18"], ["->", "Arrow at the end", "M3 12h17M15 7l5 5-5 5"], ["<-", "Arrow at the start", "M21 12H4M9 7l-5 5 5 5"], ["<->", "Arrows at both ends", "M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"]];
 
 function labelHint(label) {
@@ -2120,9 +2257,10 @@ function buildInspector() {
   if (nodes) acts.append(action("Duplicate", () => insert(fragment(), 5)), action("To front", () => reorder(true)), action("To back", () => reorder(false)));
   if (edges && !nodes) {
     const each = f => () => { const p = commit(s => ks.forEach(k => f(s.edges[k]))); if (p) toast(p); };
-    acts.append(action("Label on other side", each(e => { reverseEdge(e); if (e.arrow === "->") e.arrow = "<-"; else if (e.arrow === "<-") e.arrow = "->"; })),
+    acts.append(action("Label on other side", each(otherSide)),
       action("Reverse", each(reverseEdge)));
   }
+  if (edges === 1 && !nodes) acts.append(action("Free spot for label", () => { if (scene.edges[ks[0]].label) freeSpot(ks[0]); else toast("This arrow has no label yet."); }));
   acts.append(action("Delete", removeSelection, "danger"));
   box.append(acts);
 }
@@ -2158,7 +2296,7 @@ function nodeFields(grid, ids, single) {
       return commit(s => { nodeById(old, s).id = v; s.edges.forEach(e => { if (e.from === old) e.from = v; if (e.to === old) e.to = v; }); });
     } }));
   }
-  grid.append(segField("Shape", SHAPE_ICONS, { get: () => b.get("shape"), set: v => b.change(n => { n.shape = v; if (v !== "rectangle") delete n.rounded; }) }));
+  grid.append(segField("Shape", SHAPE_ICONS, { get: () => b.get("shape"), set: v => b.change(n => { if (v === "diamond" && n.shape !== v) n.aspect = WIDE; n.shape = v; if (v !== "rectangle") delete n.rounded; if (v !== "diamond") delete n.aspect; }) }));
   const pads = [...new Set([0, 1, 2, 5, 8, 12, ...(has(b.first(), "pad") ? [b.first().pad] : [])])].sort((x, y) => x - y);
   grid.append(selectField("Padding", [["", "normal"], ...pads.map(v => [String(v), v ? v + " pt" : "none"])], { get: () => has(b.first(), "pad") ? String(b.first().pad) : "", set: v => b.set("pad")(v === "" ? undefined : Number(v)) }));
   grid.append(colourField("Border", { optional: true, start: NAVY, get: () => b.get("draw"), set: (v, tag) => b.change(n => { if (v) n.draw = v; else { delete n.draw; delete n.width; } }, tag) }));
@@ -2166,6 +2304,9 @@ function nodeFields(grid, ids, single) {
   grid.append(colourField("Fill", { optional: true, start: "#E6C891", get: () => b.get("fill"), set: b.set("fill") }));
   grid.append(colourField("Text", { dflt: "#000000", get: () => b.get("textcolor"), set: (v, tag) => b.set("textcolor")(v === "#000000" ? undefined : v, tag) }));
   grid.append(checkField("Corners", "rounded", { get: () => !!b.get("rounded"), disabled: () => b.get("shape") !== "rectangle", set: v => b.change(n => { if (n.shape === "rectangle") setOrDrop(n, "rounded", v); }) }));
+  const slim = [...new Set([10, 15, 20, 30, b.first().aspect || 10])].sort((x, y) => x - y);
+  grid.append(selectField("Diamond", slim.map(v => [String(v), v / 10 + " : 1"]), { get: () => String(b.get("aspect") || (b.get("shape") === "diamond" ? 10 : WIDE)), disabled: () => b.get("shape") !== "diamond",
+    set: v => b.change(n => { if (n.shape === "diamond") setOrDrop(n, "aspect", v === "10" ? 0 : Number(v)); }) }));
 }
 function edgeFields(grid, ks, single) {
   const b = binder("edge", ks);
@@ -2177,6 +2318,17 @@ function edgeFields(grid, ks, single) {
       grid.append(selectField(end === "from" ? "From" : "To", names, { get: () => b.get(end), set: b.set(end) }));
     }
   }
+  const slide = h("input", { type: "range", min: POS[0], max: POS[1], step: 5, "aria-label": "Where the label sits along the arrow, in percent",
+    oninput: () => { b.change(e => { if (e.label) setOrDrop(e, "pos", Number(slide.value) === 50 ? 0 : Number(slide.value)); }, "pos"); } });
+  const place = textField("Label at", { wide: true, get: () => String(b.get("pos") || 50), unit: "%", disabled: () => !b.get("label"), set: v => {
+    if (!/^\s*\d{1,2}\s*$/.test(v) || Number(v) < POS[0] || Number(v) > POS[1]) return "Whole percent of the way, from 5 to 95; 50 is the middle.";
+    return b.change(e => { if (e.label) setOrDrop(e, "pos", Number(v) === 50 ? 0 : Number(v)); }, "pos");
+  } });
+  place.querySelector(".ctl").prepend(slide);
+  place.querySelector("input[type=text]").style.width = "58px";
+  place.querySelector("input[type=text]").style.flex = "none";
+  fields.push(() => { slide.value = b.get("pos") || 50; slide.disabled = !b.get("label"); });
+  grid.append(place);
   grid.append(segField("Arrow", ARROW_ICONS, { get: () => b.get("arrow") || "", set: b.set("arrow") }));
   grid.append(selectField("Line", WIDTH_OPTIONS, { get: () => b.get("width") || "", set: b.set("width") }));
   const range = h("input", { type: "range", min: -90, max: 90, step: 1, "aria-label": "Curvature in degrees, positive bends left",
@@ -2678,6 +2830,14 @@ $("zin").addEventListener("click", () => zoomCentre(1.25));
 $("zout").addEventListener("click", () => zoomCentre(0.8));
 $("zreset").addEventListener("click", () => zoomCentre(1 / view.z));
 $("fit").addEventListener("click", fit);
+$("clashes").addEventListener("click", () => {
+  if (!clashes.length) return;
+  shownClash = (shownClash + 1) % clashes.length;
+  const c = clashes[shownClash];
+  select(c.edges.length ? [] : c.nodes, c.edges.slice(0, 1));
+  toast(c.label !== undefined ? "This arrow's label lies on something else. Drag it, or press \u201cFree spot for label\u201d."
+    : c.edges.length ? "This arrow runs over \u201c" + c.nodes[0] + "\u201d. Pull its dot to bend it." : "These two shapes overlap.");
+});
 
 const typing = t => /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !/^(checkbox|button)$/.test(t.type);
 document.addEventListener("keydown", ev => {
@@ -2727,7 +2887,7 @@ document.addEventListener("keydown", ev => {
   else if (key === "f") fit();
   else if (key === "g" && selNodes.size === 2 && !selEdges.size) connect(...selNodes);
   else {
-    const to = { v: "select", r: "rectangle", o: "rounded", c: "circle", e: "ellipse", t: "text", g: "edge" }[key];
+    const to = { v: "select", r: "rectangle", o: "rounded", c: "circle", e: "ellipse", d: "diamond", t: "text", g: "edge" }[key];
     if (to && !gesture) { setTool(to, ev.shiftKey); renderCanvas(); }
   }
 });

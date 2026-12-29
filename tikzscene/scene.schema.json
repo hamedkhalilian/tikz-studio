@@ -26,7 +26,7 @@
       "required": ["id", "shape", "x", "y"],
       "properties": {
         "id": {"$ref": "#/definitions/id"},
-        "shape": {"enum": ["rectangle", "circle", "ellipse"]},
+        "shape": {"enum": ["rectangle", "circle", "ellipse", "diamond"]},
         "x": {"$ref": "#/definitions/xy"},
         "y": {"$ref": "#/definitions/xy"},
         "minw": {"$ref": "#/definitions/size"},
@@ -37,11 +37,13 @@
         "textcolor": {"$ref": "#/definitions/nonBlack"},
         "width": {"$ref": "#/definitions/width"},
         "rounded": {"$ref": "#/definitions/flag"},
+        "aspect": {"description": "width : height of a diamond around its text, in tenths; omitted = 10", "type": "integer", "minimum": 5, "maximum": 50, "not": {"const": 10}},
         "label": {"$ref": "#/definitions/label"}
       },
       "allOf": [
         {"if": {"required": ["width"]}, "then": {"required": ["draw"]}},
-        {"if": {"required": ["rounded"]}, "then": {"properties": {"shape": {"const": "rectangle"}}}}
+        {"if": {"required": ["rounded"]}, "then": {"properties": {"shape": {"const": "rectangle"}}}},
+        {"if": {"required": ["aspect"]}, "then": {"properties": {"shape": {"const": "diamond"}}}}
       ]
     },
     "edge": {
@@ -56,8 +58,12 @@
         "color": {"$ref": "#/definitions/nonBlack"},
         "width": {"$ref": "#/definitions/width"},
         "dashed": {"$ref": "#/definitions/flag"},
-        "label": {"$ref": "#/definitions/label"}
-      }
+        "label": {"$ref": "#/definitions/label"},
+        "pos": {"description": "where the label sits, in percent of the way; omitted = 50, the middle", "type": "integer", "minimum": 5, "maximum": 95, "not": {"const": 50}}
+      },
+      "allOf": [
+        {"if": {"required": ["pos"]}, "then": {"required": ["label"]}}
+      ]
     }
   }
 }

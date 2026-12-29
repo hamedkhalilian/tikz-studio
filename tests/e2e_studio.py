@@ -557,10 +557,60 @@ def check_keyboard(s):
     s.js("select(), 0")
 
 
+def check_diamond_label_place_and_overlaps(s):
+    p = s.page
+    s.load({"version": 1, "nodes": [], "edges": []})
+    chip = p.locator("#clashes")
+    p.keyboard.press("d")
+    s.drag((-20, 10), (20, -10))
+    p.keyboard.type("Good?")
+    p.keyboard.press("Enter")
+    eq(s.scene()["nodes"], [{"id": "n1", "shape": "diamond", "aspect": 20, "x": 0, "y": 0, "draw": "#1F3A5F", "minw": 40, "minh": 20, "label": "Good?"}], "a diamond")
+    ok("\\node[diamond, aspect=2, draw=" in s.code(), "in the code")
+    eq(s.js("hitNode({x: 17, y: 8}, null, true)"), None, "its corners are free")
+    ok(chip.is_hidden(), "nothing overlaps")
+
+    ends = {"draw": "#000000", "minw": 10, "minh": 10, "shape": "rectangle"}
+    base = {"version": 1, "nodes": [{"id": "a", "x": -50, "y": 0, **ends}, {"id": "b", "x": 50, "y": 0, **ends}],
+            "edges": [{"from": "a", "to": "b", "arrow": "->", "label": "yes"}]}
+    s.load(base)
+    y = s.js("edgeGeometry(scene.edges[0], nodeById('a'), nodeById('b')).label.y")
+    s.drag((0, y), (-22, y))
+    eq(s.scene()["edges"][0].get("pos"), 25, "the label slides along the arrow")
+    ok("node[pos=0.25, auto] {yes}" in s.code(), "position in the code")
+    eq(s.js("[...selEdges]"), [0], "and the arrow is selected")
+    s.drag((-22.5, y), (-22, -y))
+    e = s.scene()["edges"][0]
+    eq((e["from"], e["to"], e["arrow"], e["pos"]), ("b", "a", "<-", 75), "over to the other side; the arrow still points at b")
+    s.drag((-22.5, -y), (0, y))
+    e = s.scene()["edges"][0]
+    eq((e["from"], e["arrow"], "pos" in e), ("a", "->", False), "and back to the middle")
+    p.locator("#undo").click()
+    p.locator("#undo").click()
+    p.locator("#undo").click()
+    eq(s.scene(), base, "each move is one step of undo")
+    s.js("commit(s => { s.edges[0].pos = 30; }), commit(s => { delete s.edges[0].label; })")
+    eq(s.scene()["edges"], [{"from": "a", "to": "b", "arrow": "->"}], "no label, no position")
+
+    # overlaps: reported, shown one by one, and the label finds a free place
+    s.load({**base, "nodes": base["nodes"] + [{"id": "c", "x": 0, "y": 13, **ends, "minw": 20, "minh": 20}]})
+    eq(chip.inner_text(), "1 overlap", "a label on a box")
+    chip.click()
+    eq(s.js("[...selEdges]"), [0], "a click shows which")
+    p.get_by_role("button", name="Free spot for label").click()
+    ok(chip.is_hidden(), "and the label found a free place")
+    frame = {"id": "f", "x": 0, "y": 0, "shape": "rectangle", "fill": "#EEEEEE", "minw": 150, "minh": 60}
+    s.load({**base, "nodes": [frame] + base["nodes"]})
+    ok(chip.is_hidden(), "a frame around the figure is meant so")
+    s.load({**base, "nodes": base["nodes"] + [{"id": "c", "x": 20, "y": 0, **ends}]})
+    eq(chip.inner_text(), "1 overlap", "an arrow through a box")
+    s.load({"version": 1, "nodes": [], "edges": []})
+
+
 def check_tools_and_hints(s):
     p, tool = s.page, lambda name: s.page.locator(f".tool[data-tool={name}]")
     hint = p.locator("#hint")
-    names = ["Select", "Box", "Rounded", "Circle", "Ellipse", "Text", "Arrow"]
+    names = ["Select", "Box", "Rounded", "Circle", "Ellipse", "Diamond", "Text", "Arrow"]
     eq(p.locator("#tools .tool span").all_inner_texts(), names, "every tool shows its name")
 
     ok(p.locator("#empty li").count() == 3 and hint.is_hidden(), "an empty sheet: three steps, no hint")
@@ -655,7 +705,11 @@ def geometry_scenes():
     rng = random.Random(3)
     ring = [n(f"r{k}", round(50 * math.cos(k)), round(50 * math.sin(k)), rng.choice(["circle", "rectangle", "ellipse"]), label=rng.choice(["$\\sigma$", "No", "Reject \\& log", "\\textbf{Wide label}"])) for k in range(6)]
     spokes = [{"from": f"r{a}", "to": f"r{b}", "arrow": "->", "bend": v, "label": "retry"} for a, b, v in [(0, 1, 15), (1, 2, -25), (2, 3, 50), (3, 4, -75), (4, 5, 10), (5, 0, -40), (0, 3, 20)]]
-    return [FIXTURE, {"version": 1, "nodes": shapes, "edges": straight}, {"version": 1, "nodes": shapes, "edges": fan},
+    gems = [n("a", 0, 0, "diamond", label="Good?"), n("b", 60, 25, "diamond", aspect=20, label="More data?", width="ultra thick"),
+            n("c", 70, -30, "diamond", aspect=7, minw=40, minh=20, label="$x$"), n("d", 0, -45, label="Stop")]
+    places = [{"from": a, "to": b, "arrow": w, "label": "yes", "pos": t, **({"bend": v} if v else {})} for a, b, w, v, t in
+              [("a", "b", "->", 0, 25), ("b", "c", "<-", 0, 80), ("c", "a", "<->", 30, 15), ("d", "a", "->", -70, 35), ("d", "c", "->", 90, 90), ("b", "d", "->", 20, 5), ("a", "d", "->", 0, 95)]]
+    return [FIXTURE, {"version": 1, "nodes": gems, "edges": places}, {"version": 1, "nodes": shapes, "edges": straight}, {"version": 1, "nodes": shapes, "edges": fan},
             {"version": 1, "nodes": ring, "edges": spokes},
             {"version": 1, "nodes": [n("p", -30, 0, "circle"), n("q", 30, 1, fill="#C0C0C0", minw=1), n("s", 0, 31, label="$C+N$")],
              "edges": [{"from": "p", "to": "q", "bend": -30}, {"from": "p", "to": "s", "arrow": "->", "label": "up"}, {"from": "q", "to": "s", "arrow": "<-", "bend": 60}]}]
@@ -719,6 +773,10 @@ def canvas_geometry(s, scene):
       const mm = (x, y) => [x / 4, -y / 4], num = (e, a) => Number(e.getAttribute(a));
       const nodes = [...document.querySelectorAll('.node')].filter(g => g.querySelector('.shape')).map(g => {
         const e = g.querySelector('.shape');
+        if (e.tagName === 'polygon') {
+          const v = e.getAttribute('points').split(' ').map(p => mm(...p.split(',').map(Number)));
+          return [g.getAttribute('data-node'), [v[2][0], v[3][1], v[0][0], v[1][1]]];
+        }
         const [x, y, w, h] = e.tagName === 'rect' ? [num(e,'x'), num(e,'y'), num(e,'width'), num(e,'height')]
           : [num(e,'cx') - num(e,'rx'), num(e,'cy') - num(e,'ry'), 2 * num(e,'rx'), 2 * num(e,'ry')];
         return [g.getAttribute('data-node'), [...mm(x, y + h), ...mm(x + w, y)]];
@@ -805,9 +863,11 @@ def main():
             return page
 
         checks = [check_draw_and_edit, check_edges, check_code, check_pending_input, check_undo, check_multi, check_untrusted,
-                  lambda s: check_import(s, args.shots), check_nothing_is_lost, check_preview, check_persistence, check_keyboard, check_tools_and_hints]
+                  lambda s: check_import(s, args.shots), check_nothing_is_lost, check_preview, check_persistence, check_keyboard, check_tools_and_hints,
+                  check_diamond_label_place_and_overlaps]
         names = ["draw, connect, move, resize", "edges: bend and reconnect", "code panel", "typed but not yet confirmed", "undo and redo", "multi-select, align, inspector",
-                 "untrusted labels", "import: all outcomes", "nothing is lost", "preview and TeX errors", "autosave and files", "keyboard only", "tool names, rounded, locked tools, hints"]
+                 "untrusted labels", "import: all outcomes", "nothing is lost", "preview and TeX errors", "autosave and files", "keyboard only", "tool names, rounded, locked tools, hints",
+                 "diamond, place of a label, overlaps"]
         for name, check in zip(names, checks):
             page = open_page(viewport={"width": 1400, "height": 860})
             page.goto(url)

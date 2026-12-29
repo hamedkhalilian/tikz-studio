@@ -24,7 +24,7 @@ HEADER = r"% TikZ Studio v1 -- needs \usetikzlibrary{arrows.meta,shapes.geometri
 BEGIN = r"\begin{tikzpicture}[>=Stealth]"
 END = r"\end{tikzpicture}"
 
-SHAPES = ("rectangle", "circle", "ellipse")        # rectangle = TikZ default
+SHAPES = ("rectangle", "circle", "ellipse", "diamond")   # rectangle = TikZ default
 WIDTHS = ("ultra thin", "very thin", "semithick",   # "thin" = TikZ default,
           "thick", "very thick", "ultra thick")     # so it is never stored
 ARROWS = ("->", "<-", "<->")                        # absent = plain line
@@ -35,14 +35,16 @@ BEND_MAX = 90      # degrees
 LABEL_MAX = 400    # characters
 LINE_MAX = 120     # characters in one line of a label; TikZ overflows at some 16000pt
 PAD_MAX = 40       # pt, inner sep; absent = 3.333pt, the TikZ default
+ASPECT = (5, 50)   # tenths, width : height of a diamond around its text; absent = 10
+POS = (5, 95)      # percent of the way from "from" to "to"; absent = 50, the middle
 
 NAMED = {"#000000": "black", "#FFFFFF": "white"}    # unambiguous in xcolor
 NAMED_INV = {name: hex6 for hex6, name in NAMED.items()}
 
 NODE_KEYS = frozenset({"id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill",
-                       "textcolor", "width", "rounded", "label"})
+                       "textcolor", "width", "rounded", "aspect", "label"})
 EDGE_KEYS = frozenset({"from", "to", "arrow", "bend", "color", "width",
-                       "dashed", "label"})
+                       "dashed", "label", "pos"})
 
 _ID = re.compile(r"[a-z][a-z0-9]{0,15}")
 _HEX = re.compile(r"#[0-9A-F]{6}")
@@ -78,6 +80,11 @@ def cm_to_mm(s: str) -> int:
         raise ValueError(f"{s!r} is not a whole number of millimetres, written in cm")
     v = int(m.group(2)) * 10 + int(m.group(3) or 0)
     return -v if m.group(1) else v
+
+
+def percent(v: int) -> str:
+    """30 -> '0.3', 5 -> '0.05'."""
+    return "0." + f"{v:02d}".rstrip("0")
 
 
 def color_name(hex6: str) -> str:
@@ -166,6 +173,9 @@ def node_extent_pt(n: dict) -> tuple:
         w, h = w * math.sqrt(2), h * math.sqrt(2)
     elif n["shape"] == "circle":             # diameter = text-box diagonal
         w = h = math.hypot(w, h)
+    elif n["shape"] == "diamond":            # the text box touches all four sides
+        a = n.get("aspect", 10) / 10
+        w, h = w + a * h, h + w / a
     w = max(w, n.get("minw", 0) * PT_PER_MM)
     h = max(h, n.get("minh", 0) * PT_PER_MM)
     if n["shape"] == "circle":
@@ -247,6 +257,12 @@ def _check_node(p, w, n, ids, good):
             p.append(f"{w}.rounded: store true or omit the field")
         if n["shape"] != "rectangle":
             p.append(f"{w}.rounded: rectangles only")
+    if "aspect" in n:
+        _int_in(p, f"{w}.aspect", n["aspect"], *ASPECT)
+        if n["aspect"] == 10:
+            p.append(f"{w}.aspect: 10 is the TikZ default -- omit the field")
+        if n["shape"] != "diamond":
+            p.append(f"{w}.aspect: diamonds only")
     if "label" in n:
         _label(p, f"{w}.label", n["label"])
     if ok and len(p) == n_problems:          # geometry checks need a
@@ -287,6 +303,12 @@ def _check_edge(p, w, e, ids, good):
         p.append(f"{w}.dashed: store true or omit the field")
     if "label" in e:
         _label(p, f"{w}.label", e["label"])
+    if "pos" in e:
+        _int_in(p, f"{w}.pos", e["pos"], *POS)
+        if e["pos"] == 50:
+            p.append(f"{w}.pos: 50 is the middle, the default -- omit the field")
+        if "label" not in e:
+            p.append(f"{w}.pos: needs 'label' -- it says where the label sits")
 
 
 def _fields(p, w, obj, allowed, required):

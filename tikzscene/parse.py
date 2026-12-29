@@ -22,7 +22,7 @@ _COLOUR_RE = re.compile(r"\\definecolor\{c([0-9A-F]{6})\}\{HTML\}\{([0-9A-F]{6})
 _NODE_RE = re.compile(rf"\\node(?:\[([^\]]*)\])? \(({_ID})\) at \(({_NUM}),({_NUM})\) (?=\{{)")
 _DRAW_RE = re.compile(rf"\\draw(?:\[([^\]]*)\])? \(({_ID})\) (--|to\[bend (left|right)=(\d+)\])")
 _TARGET_RE = re.compile(rf" \(({_ID})\);")
-_EDGE_LABEL = " node[midway, auto] "
+_EDGE_LABEL = re.compile(r" node\[(?:midway|pos=0\.([0-9]{1,2})), auto\] ")
 *_OPEN, _CLOSE = wrap_document("").splitlines()
 
 
@@ -118,8 +118,10 @@ def _node(ln, defined):
     opts, nid, x, y = m.groups()
     n = {"id": nid, "shape": "rectangle", "x": _mm(x), "y": _mm(y)}
     for o in _split(opts):
-        if o in ("circle", "ellipse"):
+        if o in ("circle", "ellipse", "diamond"):
             n["shape"] = o
+        elif re.fullmatch(r"aspect=[0-9](?:\.[0-9])?", o):
+            n["aspect"] = _mm(o[7:])
         elif o == "draw":
             n["draw"] = "#000000"
         elif o.startswith("draw="):
@@ -156,8 +158,9 @@ def _edge(ln, defined):
         raise NotOurDialect(f"not a TikZ Studio edge: {ln}")
     opts, src, _, side, deg = m.groups()
     rest, label = ln[m.end():], None
-    if rest.startswith(_EDGE_LABEL):
-        label, j = _group(rest, len(_EDGE_LABEL))
+    at = _EDGE_LABEL.match(rest)
+    if at:
+        label, j = _group(rest, at.end())
         if not label:
             raise NotOurDialect("empty edge label")
         rest = rest[j:]
@@ -180,4 +183,6 @@ def _edge(ln, defined):
             raise NotOurDialect(f"unknown edge option {o!r}")
     if label is not None:
         e["label"] = label
+        if at[1]:
+            e["pos"] = int(at[1].ljust(2, "0"))
     return e

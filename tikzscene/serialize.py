@@ -6,7 +6,7 @@ parse.py invert it exactly.
 """
 from __future__ import annotations
 
-from .model import BEGIN, END, HEADER, NAMED, color_name, mm_to_cm, validate
+from .model import BEGIN, END, HEADER, NAMED, color_name, mm_to_cm, percent, validate
 
 PREAMBLE = (
     "\\documentclass[tikz,border=4pt]{standalone}\n"
@@ -49,6 +49,8 @@ def _node(n):
     opts = []
     if n["shape"] != "rectangle":
         opts.append(n["shape"])
+    if "aspect" in n:
+        opts.append(f"aspect={mm_to_cm(n['aspect'])}")       # tenths, as with lengths
     if "draw" in n:
         opts.append("draw" if n["draw"] == "#000000" else f"draw={color_name(n['draw'])}")
     if "fill" in n:
@@ -92,5 +94,6 @@ def _edge(e):
         conn = f"to[bend left={b}]"
     else:
         conn = f"to[bend right={-b}]"
-    lab = f" node[midway, auto] {{{e['label']}}}" if "label" in e else ""
+    where = f"pos={percent(e['pos'])}" if "pos" in e else "midway"
+    lab = f" node[{where}, auto] {{{e['label']}}}" if "label" in e else ""
     return f"\\draw{o} ({e['from']}) {conn}{lab} ({e['to']});"

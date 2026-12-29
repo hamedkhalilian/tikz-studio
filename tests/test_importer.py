@@ -228,10 +228,28 @@ class LooseTexts(unittest.TestCase):
                            "\\node[draw] (b) at (5,0) {B};" + lines + "\\end{tikzpicture}", None)
 
     def test_a_text_off_the_middle_is_mentioned(self):
-        res = self.result("above, pos=0.25")
+        res = self.result("above=5mm, pos=0.25")
         self.assertEqual(res.status, "matched")
         self.assertIn("The text on the line from a to b is now a separate text", res.remark)
         self.assertTrue(res.message.endswith(res.remark))
+
+    def test_a_text_along_the_line_keeps_its_place(self):
+        for options, to, want in (("above, pos=0.25", "--", 25), ("below, near end", "--", 25), ("auto, pos=0.3", "to[bend left=40]", 30),
+                                  ("auto, swap, pos=0.7", "to[bend left=40]", 30), ("auto, pos=0.1", "to[bend right=70]", 10)):
+            with self.subTest(options=options, to=to):
+                res = import_tikz("\\begin{tikzpicture}\\node[draw] (a) at (0,0) {A};\\node[draw] (b) at (5,1) {B};"
+                                  f"\\draw[-Stealth] (a) {to} node[{options}] {{yes}} (b);\\end{{tikzpicture}}".replace(
+                                      "(5,1)", "(5,0)" if to == "--" else "(5,1)"), None)
+                self.assertEqual((res.status, res.remark), ("matched", ""))
+                self.assertEqual((res.scene["edges"][0]["label"], res.scene["edges"][0]["pos"]), ("yes", want))
+
+    def test_a_diamond(self):
+        for options, want in (("", None), (", aspect=2", 20), (", aspect=1.5, minimum width=3cm", 15)):
+            with self.subTest(options=options):
+                res = import_tikz(f"\\begin{{tikzpicture}}\\node[diamond, draw, fill=yellow!30{options}] (a) at (0,0) {{Good?}};"
+                                  "\\node[draw] (b) at (4,1) {B};\\draw[-Stealth] (a) -- (b);\\end{tikzpicture}", None)
+                self.assertEqual(res.status, "matched")
+                self.assertEqual((res.scene["nodes"][0]["shape"], res.scene["nodes"][0].get("aspect")), ("diamond", want))
 
     def test_a_text_on_an_arc_does_not_stop_the_measuring(self):
         d = importer.probe_document(normalise_source(
@@ -239,7 +257,7 @@ class LooseTexts(unittest.TestCase):
         self.assertEqual(sorted(d.texts.values()), ["A", "t"])
 
     def test_several(self):
-        self.assertIn("2 texts", self.result("above, pos=0.25", "below, pos=0.75").remark)
+        self.assertIn("2 texts", self.result("above=5mm, pos=0.25", "below=5mm, pos=0.75").remark)
 
     def test_a_text_in_the_middle_belongs_to_its_line(self):
         res = self.result("above")
@@ -527,7 +545,12 @@ class Schema(unittest.TestCase):
         for seed in range(200):
             s = gen.scene(random.Random(seed))
             for n in s["nodes"]:
-                n.pop("pad", None)         # left out on purpose: only TeX can measure it
+                n.pop("pad", None)         # left out on purpose: only TeX can measure these
+                if n["shape"] == "diamond":
+                    n["shape"] = "rectangle"
+                    n.pop("aspect", None)
+            for e in s["edges"]:
+                e.pop("pos", None)
             jsonschema.validate(s, generation_schema())
 
 
@@ -578,7 +601,7 @@ class Probe(unittest.TestCase):
         self.assertEqual([(n["x"], n["y"]) for n in d.scene["nodes"]], [(10, 0), (10, 10)])
 
     def test_what_a_scene_cannot_say_is_noted(self):
-        d = self.draft(r"\node[diamond, draw] (a) {a}; \node (b) at (3,0) {b};"
+        d = self.draft(r"\node[star, draw] (a) {a}; \node (b) at (3,0) {b};"
                               r"\draw[dotted] (a) -- (b); \draw (0,2) -- (1,2);")
         self.assertEqual(len(d.notes), 3)
 

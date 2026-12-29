@@ -30,8 +30,8 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Optional
 
 from .llm import LLMError
-from .model import (BEND_MAX, NAMED_INV, NODE_KEYS, EDGE_KEYS, LABEL_MAX, PAD_MAX, PT_PER_MM, SCHEMA_PATH,
-                    SIZE_MAX, VERSION, XY_MAX, SceneError, mm_to_cm, validate)
+from .model import (ASPECT, BEND_MAX, NAMED_INV, NODE_KEYS, EDGE_KEYS, LABEL_MAX, PAD_MAX, POS, PT_PER_MM, SCHEMA_PATH,
+                    SHAPES, SIZE_MAX, VERSION, XY_MAX, SceneError, mm_to_cm, validate)
 from .parse import NotOurDialect, from_tikz
 from .serialize import to_document
 
@@ -454,7 +454,7 @@ def _repair_fields(o, keys, src, note):
     if keys is NODE_KEYS:
         if "width" in o and "draw" not in o:
             drop("width", "no border to thicken")
-        if o.get("rounded") is True and o.get("shape") in ("circle", "ellipse"):
+        if o.get("rounded") is True and o.get("shape") in ("circle", "ellipse", "diamond"):
             drop("rounded", "no corners to round")
 
 
@@ -528,7 +528,9 @@ def generation_schema() -> dict:
     full = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
     defs = full["definitions"]
 
-    del defs["node"]["properties"]["pad"]   # only TeX can measure it
+    # Only TeX can measure these; the model is asked for the commonest forms alone.
+    del defs["node"]["properties"]["pad"], defs["node"]["properties"]["aspect"], defs["edge"]["properties"]["pos"]
+    defs["node"]["properties"]["shape"]["enum"].remove("diamond")
 
     def cut(s):
         if "$ref" in s:
@@ -728,7 +730,8 @@ _HOOK = r"""
       \ifdim\wd\pgfnodeparttextbox>0pt \the\dimexpr\ht\pgfnodeparttextbox+\dp\pgfnodeparttextbox\relax\fi|%
       \tzp@h\tikz@textfont|\ifx\tzp@al\pgfutil@empty\else1\fi|\tzp@h\tikz@text@action|\tikz@time|\tzp@s|\tzp@e|%
       \ifpgf@arccorners\pgf@corner@arc\fi|\tzp@c|\iftikz@is@matrix1\fi|\tzp@h\tikz@atbegin@node|\tzp@h\tikz@atend@node|%
-      \pgf@pt@aa,\pgf@pt@ab,\pgf@pt@ba,\pgf@pt@bb|\ifx\tikz@textopacity\pgfutil@empty\tzp@fo\else\tikz@textopacity\fi|\tzp@text}%
+      \pgf@pt@aa,\pgf@pt@ab,\pgf@pt@ba,\pgf@pt@bb|\ifx\tikz@textopacity\pgfutil@empty\tzp@fo\else\tikz@textopacity\fi|\tzp@text|%
+      \ifdefined\pgfshapeaspect\pgfshapeaspect\else1\fi}%
   \endgroup
   \edef\tzp@name{#3}\ifx\tzp@name\pgfutil@empty\edef\tzp@name{tzp@\tzp@node}\fi
   \tzp@o@node{#1}{#2}{\tzp@name}{#4}%
@@ -917,7 +920,7 @@ def _whole_group(text):
 def draft_scene(records: str, cells=()) -> Optional[Draft]:
     """The compiler's records -> Draft, or None if there are no nodes at all."""
     rows = [r.split("|") for r in records.split("/") if r]
-    if any(len(r) != {"N": 25, "U": 18, "S": 5, "X": 4}.get(r[0], len(r)) for r in rows):
+    if any(len(r) != {"N": 26, "U": 18, "S": 5, "X": 4}.get(r[0], len(r)) for r in rows):
         raise ValueError("damaged records")
     if sum(r[0] == "P" for r in rows) != 1:
         return None                    # several pictures: which one?
@@ -1016,7 +1019,7 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
             for lab in s[-1]:
                 own = use.get(("n", lab[1]))
                 styled = lab[18] != "000000" or (own and own[3])      # colour, border or fill
-                side = 0 if "label" in e or styled else _side(lab, corners[lab[1]][0], e.get("bend"))
+                side, pos = (0, 50) if "label" in e or styled else _side(lab, corners[lab[1]], e.get("bend"))
                 if side == 0:              # not where our edge labels go: a text of its own
                     text_node(lab, (end(s[2]), end(s[3])))
                     loose.append(nodes[-1]["id"])
@@ -1026,6 +1029,8 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
                     notes.append(f"the text on {where} is rotated or scaled, which a scene cannot express")
                 if float(lab[23]) != 1:
                     notes.append(f"the text on {where} is transparent, which a scene cannot express")
+                if pos != 50:
+                    e["pos"] = pos
                 if side < 0:               # our labels sit on the left, seen along the edge
                     e = _reversed(e)
                 told[id(e)] = lab
@@ -1094,7 +1099,15 @@ def _draft_node(r, u, box, taken, notes, odd_paint):
         notes.append(f"{who} is rotated or scaled, which a scene cannot express")
     if r[10] and float(r[23]) != 1:
         notes.append(f"the text of {who} is transparent, which a scene cannot express")
-    if n["shape"] not in ("rectangle", "circle", "ellipse"):
+    aspect = 1.0
+    if n["shape"] == "diamond":
+        aspect = float(r[25])
+        tenths = max(ASPECT[0], min(ASPECT[1], round(aspect * 10)))
+        if abs(aspect * 10 - tenths) > 0.1:
+            notes.append(f"{who} has the aspect {aspect:.3g}, but a scene has tenths from 0.5 to 5")
+        if tenths != 10:
+            n["aspect"] = tenths
+    if n["shape"] not in SHAPES:
         notes.append(f"{who} has the shape {r[4]!r}, which a scene cannot express")
         n["shape"] = "rectangle"
     n["x"], n["y"] = (max(-XY_MAX, min(XY_MAX, _mm(v))) for v in box[0])
@@ -1113,7 +1126,7 @@ def _draft_node(r, u, box, taken, notes, odd_paint):
         if 1 <= _mm(size) <= SIZE_MAX:
             n[f] = _mm(size)
     if mode and not r[10] and len(box) == 5:   # only its size: do whole millimetres do it justice?
-        sep = 2 * n.get("pad", 3.333) * (1 if n["shape"] == "rectangle" else math.sqrt(2))
+        sep = 2 * n.get("pad", 3.333) * {"rectangle": 1, "diamond": 1 + aspect}.get(n["shape"], math.sqrt(2))
         ours, real = max(sep, n.get("minw", 0) * PT_PER_MM), box[2][0] - box[1][0] - ("draw" in mode) * line
         if abs(ours - real) > 0.15 * real:
             notes.append(f"{who} is {real / PT_PER_MM:.1f} mm wide, but a scene has whole millimetres")
@@ -1182,19 +1195,50 @@ def _bend(spec):
     return b if ok else None
 
 
-def _side(r, centre, bend):
-    """Where a path label sits, seen along the edge: 1 left, -1 right, 0 elsewhere."""
-    if not r[15] or not r[16] or abs(float(r[14]) - 0.5) > 0.01:
-        return 0
+def _side(r, box, bend):
+    """Where a path label sits, seen along the edge: 1 left, -1 right, 0 elsewhere;
+    and how far along, in percent."""
+    if not r[15] or not r[16]:
+        return 0, 50
+    pos, centre = round(float(r[14]) * 100), box[0]
+    if not POS[0] <= pos <= POS[1]:
+        return 0, 50
     (ax, ay), (bx, by) = _xy(r[15]), _xy(r[16])
     dx, dy = bx - ax, by - ay
     length = math.hypot(dx, dy)
     if length < 1:
-        return 0
+        return 0, 50
+    if pos != 50:
+        return _auto_side((ax, ay), (bx, by), length, bend or 0, float(r[14]), box), pos
     off = (dx * (centre[1] - (ay + by) / 2) - dy * (centre[0] - (ax + bx) / 2)) / length
     if bend:                               # the curve bulges to the left for bend > 0
         off -= length * math.sin(math.radians(bend)) * 0.294   # the top of the curve
-    return 0 if abs(off) < 3 else 1 if off > 0 else -1
+    return 0 if abs(off) < 3 else 1 if off > 0 else -1, 50
+
+
+def _auto_side(a, b, length, bend, t, box):
+    """Off the middle a label is ours only if it is where `auto` would put it: TikZ
+    slides it along the line, and there `above` and `auto` part soon."""
+    if len(box) != 5:
+        return 0
+    ux, uy = (b[0] - a[0]) / length, (b[1] - a[1]) / length
+    c, s = math.cos(math.radians(bend)), math.sin(math.radians(bend))
+    h = 0.3915 * length if bend else length / 3          # a straight line is a curve, too
+    p = [a, (a[0] + h * (ux * c - uy * s), a[1] + h * (uy * c + ux * s)),
+         (b[0] - h * (ux * c + uy * s), b[1] - h * (uy * c - ux * s)), b]
+    w = [(1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t, t ** 3]
+    d = [-(1 - t) ** 2, (1 - t) ** 2 - 2 * t * (1 - t), 2 * t * (1 - t) - t * t, t * t]
+    (x, y), (tx, ty) = ([sum(k * q[i] for k, q in zip(v, p)) for i in (0, 1)] for v in (w, d))
+    norm = math.hypot(tx, ty) or 1
+    tx, ty = tx / norm, ty / norm
+    for side in (1, -1):
+        gx, gy = tx * side, ty * side
+        sy = 1 if gx > 0.05 else -1 if gx < -0.05 else 0
+        sx = (-1 if gy > 0.05 else 1 if gy < -0.05 else 0) if sy else (-1 if gy > 0 else 1)
+        cx, cy = x + sx * (box[2][0] - box[1][0]) / 2, y + sy * (box[4][1] - box[3][1]) / 2
+        if math.hypot(box[0][0] - cx, box[0][1] - cy) < 2:
+            return side
+    return 0
 
 
 def _reversed(e):
@@ -1203,6 +1247,8 @@ def _reversed(e):
         e["arrow"] = {"->": "<-", "<-": "->", "<->": "<->"}[e["arrow"]]
     if "bend" in e:
         e["bend"] = -e["bend"]
+    if "pos" in e:
+        e["pos"] = 100 - e["pos"]
     return e
 
 

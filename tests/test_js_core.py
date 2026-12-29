@@ -116,7 +116,7 @@ class JsCore(unittest.TestCase):
         rng, scenes = random.Random(7), [None, [], {}, 3, "x", {"version": 1}, {"version": 1, "nodes": {}, "edges": []}]
         values = [None, True, False, 0, -1, 1.5, 501, "", "a", "a\n", "A", "#FFFFFF", "#FFFFFF\n", "thick", "->",
                   [], {}, "x" * 120, "x" * 121, r"\Huge " + "x" * 120, r"\parbox{30mm}{" + "x" * 380 + "}", "x" * 401, "\U0001d6fc" * 400, "\U0001d6fc" * 401, "a\u2028b", "\\", "{", "}{", "٣", "constructor"]
-        keys = ["id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill", "textcolor", "width", "rounded", "label",
+        keys = ["id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill", "textcolor", "width", "rounded", "aspect", "pos", "label",
                 "from", "to", "arrow", "bend", "color", "dashed", "__proto__", "constructor", "toString"]
         for _ in range(3000):
             s = gen.near(rng)
@@ -141,12 +141,12 @@ class JsCore(unittest.TestCase):
               ["3", " 3", "3 ", "\u30003", "_1", "1_0", "1e1", "1E+1", "1e-1", "1e-2", "+3", "-3", "0", "0e-5", ".5", "5.", ".", "", "nan", "inf",
                "Infinity", "٣", "1e30", "1 0", "3e", "\ufeff3", "0x1"]]
         t += [tikz_node(o) for o in ["[]", "[ ]", "[draw,]", "[ draw , thick ]", "[draw,\u2003thick]", "[draw,\ufeffthick]", "[circle, ellipse]",
-                                     "[minimum size=3]", "[draw=black, fill=white]", "[fill=constructor]", "[fill=c12345G]"]]
+                                     "[minimum size=3]", "[diamond, aspect=2]", "[diamond, aspect=1]", "[diamond, aspect=2.0]", "[diamond, aspect=.5]", "[diamond, aspect=0.4]", "[diamond, aspect=٢]", "[aspect=2]", "[draw=black, fill=white]", "[fill=constructor]", "[fill=c12345G]"]]
         t += [tikz_node(label=x) for x in ["", " ", "a{b}c", "a}b", "\\}", "\\", "\\\U0001d6fc}", "a;", "{}", "}; x", "a\\"]]
         t += [tikz_edge(x) for x in ["-- (b);", "--  (b);", "-- (b) ;", "-- (b);\u2028", "to[bend left=30] (b);", "to[bend left=0] (b);",
                                      "to[bend right=030] (b);", "to[bend right=٣٠] (b);", "to[bend left=91] (b);", "to[bend left=-3] (b);",
                                      "to[bend left=" + "9" * 400 + "] (b);", "-- node[midway, auto] {} (b);", "-- node[midway, auto] {l} (b);",
-                                     "-- node[midway, auto] {l}(b);", "-- node[midway] {l} (b);", "-- (a);", "-- (zz);", "-- (constructor);"]]
+                                     "-- node[midway, auto] {l}(b);", "-- node[pos=0.3, auto] {l} (b);", "-- node[pos=0.30, auto] {l} (b);", "-- node[pos=0.5, auto] {l} (b);", "-- node[pos=0.05, auto] {l} (b);", "-- node[pos=0.04, auto] {l} (b);", "-- node[pos=0.٣, auto] {l} (b);", "-- node[pos=.3, auto] {l} (b);", "-- node[pos=0.305, auto] {l} (b);", "-- node[pos=0.3, auto] {} (b);", "-- node[midway] {l} (b);", "-- (a);", "-- (zz);", "-- (constructor);"]]
         for c in ODD_SPACES:
             good = to_tikz(fixture())
             t += [good + c, c + good, good.replace("\n", c + "\n"), good.replace("\n", c), good.replace("Start", "St" + c + "art"),

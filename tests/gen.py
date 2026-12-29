@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import random
 
-from tikzscene.model import (ARROWS, BEND_MAX, CURVE_LIMIT_PT, LABEL_MAX, LINE_MAX, PAD_MAX, SHAPES,
+from tikzscene.model import (ARROWS, ASPECT, BEND_MAX, CURVE_LIMIT_PT, LABEL_MAX, LINE_MAX, PAD_MAX, POS, SHAPES,
                              SIZE_MAX, WIDTHS, XY_MAX, curve_gap_pt)
 
 _TOKENS = ["a", "Q", "7", " ", "-", "(1)", "W", r"\%", r"\#", r"\&", r"$x^2$",
@@ -68,6 +68,8 @@ def node(rng, nid):
         n["width"] = rng.choice(WIDTHS)
     if shape == "rectangle" and rng.random() < 0.5:
         n["rounded"] = True
+    if shape == "diamond" and rng.random() < 0.6:
+        n["aspect"] = rng.choice([*ASPECT, 20, 9, 11, rng.randint(11, ASPECT[1])])
     if rng.random() < 0.7:
         n["label"] = label(rng)
     return n
@@ -87,6 +89,8 @@ def edge(rng, a, b):
         e["dashed"] = True
     if rng.random() < 0.4:
         e["label"] = label(rng)
+        if rng.random() < 0.5:
+            e["pos"] = rng.choice([*POS, 10, 30, 49, 51, rng.randint(51, POS[1])])
     return e
 
 
