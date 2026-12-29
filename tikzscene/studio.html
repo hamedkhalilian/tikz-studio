@@ -46,9 +46,12 @@ h1 b{color:var(--amber);font-weight:600}
 .spacer{flex:1 1 0}
 .group{display:flex;gap:6px;align-items:center}
 .toolbar{display:flex;gap:4px;align-items:center;background:var(--chrome);padding:4px;border-radius:10px;border:1px solid var(--line)}
-.tool{width:34px;height:34px;display:grid;place-items:center;border:0;background:transparent;border-radius:7px;cursor:pointer;color:var(--ink-soft);transition:background .12s,color .12s}
+.tool{position:relative;min-width:54px;height:44px;padding:4px 5px 3px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;border:0;background:transparent;border-radius:7px;cursor:pointer;color:var(--ink-soft);transition:background .12s,color .12s;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.tool span{font-size:11px;line-height:14px}
 .tool:hover{background:var(--hover);color:var(--ink)}
 .tool[aria-pressed=true]{background:var(--ink);color:var(--on-ink)}
+.tool[data-locked]{box-shadow:0 0 0 2px var(--amber)}
+.tool[data-locked]::after{content:"";position:absolute;top:-6px;right:-6px;width:17px;height:17px;border-radius:50%;background:#D69A3C url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 17'%3E%3Crect x='4.7' y='7.6' width='7.6' height='5.4' rx='1' fill='%23101923'/%3E%3Cpath d='M6.3 7.6V6a2.2 2.2 0 0 1 4.4 0v1.6' fill='none' stroke='%23101923' stroke-width='1.4'/%3E%3C/svg%3E")}
 svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none;flex:none}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:0 11px;border-radius:7px;border:1px solid var(--line);background:var(--panel);cursor:pointer;transition:background .12s,border-color .12s;white-space:nowrap}
 .btn:hover:not(:disabled){background:var(--hover);border-color:var(--line-major)}
@@ -63,8 +66,8 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 main{flex:1 1 auto;display:flex;min-height:0}
 .stage{flex:1 1 0;position:relative;min-width:0;background:var(--paper);overflow:hidden}
 #canvas{width:100%;height:100%;display:block;touch-action:none;cursor:default;user-select:none;-webkit-user-select:none}
-#canvas:focus-visible{outline-offset:-3px}
-#canvas[data-tool=rectangle],#canvas[data-tool=circle],#canvas[data-tool=ellipse],#canvas[data-tool=text],#canvas[data-tool=edge]{cursor:crosshair}
+#canvas:focus:not(:focus-visible){outline:none} #canvas:focus-visible{outline-offset:-3px}
+#canvas[data-tool=rectangle],#canvas[data-tool=rounded],#canvas[data-tool=circle],#canvas[data-tool=ellipse],#canvas[data-tool=text],#canvas[data-tool=edge]{cursor:crosshair}
 #canvas[data-pan=ready]{cursor:grab} #canvas[data-pan=on]{cursor:grabbing}
 .node{cursor:move} .edge{cursor:pointer} [data-tool=edge] .node{cursor:crosshair}
 .node:focus,.edge:focus{outline:none}
@@ -80,9 +83,18 @@ main{flex:1 1 auto;display:flex;min-height:0}
 .target{fill:#B7791F;fill-opacity:.12;stroke:#B7791F;pointer-events:none}
 .rubber{fill:#B7791F;fill-opacity:.06;stroke:#B7791F;stroke-dasharray:5 4;pointer-events:none}
 .lbl{pointer-events:none;white-space:pre}
-.empty{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);text-align:center;color:#40587A;pointer-events:none;width:min(340px,80%)}
-.empty h2{font-family:var(--serif);font-weight:500;font-size:22px;color:#1F3A5F;margin:0 0 6px}
-.empty p{line-height:1.55;margin:0}
+.empty{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);color:#40587A;pointer-events:none;width:min(350px,88%);background:var(--paper);box-shadow:0 0 14px 14px var(--paper)}   /* on paper, light in both themes */
+.empty h2{font-family:var(--serif);font-weight:500;font-size:22px;color:#1F3A5F;margin:0 0 14px}
+.empty ol{list-style:none;counter-reset:step;margin:0 0 18px;padding:0}
+.empty li{counter-increment:step;display:grid;grid-template-columns:26px 1fr;gap:11px;align-items:start;line-height:1.5;margin:0 0 9px;font-size:14px}
+.empty li::before{content:counter(step);height:26px;margin-top:-2px;border:1.5px solid #B7791F;border-radius:50%;color:#93600F;font-family:var(--serif);font-size:14px;display:grid;place-items:center}
+.empty b{color:#1F3A5F;font-weight:600}
+.empty button{pointer-events:auto;min-height:36px;padding:0 14px;border:0;border-radius:7px;background:#1F3A5F;color:#fff;cursor:pointer}
+.empty button:hover{background:#40587A}
+#canvas:not([data-tool=select])~.empty button{visibility:hidden}   /* the sheet is for drawing now */
+.empty p{line-height:1.5;margin:10px 0 0}
+.hint{position:absolute;left:50%;top:12px;transform:translateX(-50%);max-width:calc(100% - 24px);width:max-content;padding:5px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);line-height:1.45;text-align:center;pointer-events:none}
+.hint[data-at=bottom]{top:auto;bottom:13px;max-width:calc(100% - 400px)}
 .readout{position:absolute;pointer-events:none;background:#1F3A5F;color:#fff;font-family:var(--mono);font-size:11px;padding:2px 6px;border-radius:5px;white-space:nowrap;transform:translate(-50%,-100%)}
 .zoom{position:absolute;left:12px;bottom:12px;display:flex;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .zoom button{border:0;background:transparent;min-width:34px;height:32px;padding:0 9px;cursor:pointer;font-variant-numeric:tabular-nums}
@@ -167,7 +179,9 @@ dialog .actions{justify-content:flex-end;margin:0}
   .inspector{max-height:none}
   .work{flex:none;height:440px}
   header #examples{max-width:128px} header .btn{padding:0 9px} header .btn.icon{padding:0}
-  .tool,.btn{min-height:38px} .tool{width:38px}
+  .btn{min-height:38px}
+  .toolbar{gap:2px;width:100%;max-width:440px;padding:4px 3px} .tool{flex:1 1 0;min-width:0;height:48px;padding:5px 0 4px}
+  .hint[data-at=bottom]{bottom:52px;max-width:calc(100% - 24px)}
   input[type=text],select,.inline input{font-size:16px;height:36px}
   .grid{grid-template-columns:1fr 1fr;gap:9px 10px} .f{grid-template-columns:minmax(0,1fr)} .f .msg{grid-column:1}
 }
@@ -178,12 +192,13 @@ dialog .actions{justify-content:flex-end;margin:0}
 <header>
   <h1>Ti<b>k</b>Z Studio</h1>
   <div class="toolbar" role="group" aria-label="Drawing tools" id="tools">
-    <button class="tool" data-tool="select" title="Select and move (V)" aria-label="Select and move"><svg class="i" viewBox="0 0 24 24"><path d="M5 3l6 15 2-6 6-2z"/></svg></button>
-    <button class="tool" data-tool="rectangle" title="Rectangle (R): drag, or click for a default size" aria-label="Rectangle"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1.5"/></svg></button>
-    <button class="tool" data-tool="circle" title="Circle (C)" aria-label="Circle"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/></svg></button>
-    <button class="tool" data-tool="ellipse" title="Ellipse (E)" aria-label="Ellipse"><svg class="i" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="6"/></svg></button>
-    <button class="tool" data-tool="text" title="Text (T)" aria-label="Text"><svg class="i" viewBox="0 0 24 24"><path d="M6 6h12M12 6v12M9.5 18h5"/></svg></button>
-    <button class="tool" data-tool="edge" title="Edge (G): drag from one node to another" aria-label="Edge"><svg class="i" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="6" r="2.4"/><path d="M8 16L16 8"/></svg></button>
+    <button class="tool" data-tool="select" title="Select and move (V)" aria-label="Select and move"><svg class="i" viewBox="0 0 24 24"><path d="M5 3l6 15 2-6 6-2z"/></svg><span>Select</span></button>
+    <button class="tool" data-tool="rectangle" title="Box (R): drag, or click for a default size. Double-click or Shift+R: stays on for several." aria-label="Rectangle"><svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="12"/></svg><span>Box</span></button>
+    <button class="tool" data-tool="rounded" title="Box with round corners (O): drag, or click for a default size. Double-click or Shift+O: stays on for several." aria-label="Rounded rectangle"><svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="12" rx="4.5"/></svg><span>Rounded</span></button>
+    <button class="tool" data-tool="circle" title="Circle (C). Double-click or Shift+C: stays on for several." aria-label="Circle"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/></svg><span>Circle</span></button>
+    <button class="tool" data-tool="ellipse" title="Ellipse (E). Double-click or Shift+E: stays on for several." aria-label="Ellipse"><svg class="i" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="6"/></svg><span>Ellipse</span></button>
+    <button class="tool" data-tool="text" title="Text without a border (T). Double-click or Shift+T: stays on for several." aria-label="Text"><svg class="i" viewBox="0 0 24 24"><path d="M6 6h12M12 6v12M9.5 18h5"/></svg><span>Text</span></button>
+    <button class="tool" data-tool="edge" title="Arrow (G): drag from one shape to another. Double-click or Shift+G: stays on for several." aria-label="Edge"><svg class="i" viewBox="0 0 24 24"><circle cx="5.5" cy="18.5" r="2.2"/><path d="M7.5 16.5L19 5M12 5h7v7"/></svg><span>Arrow</span></button>
   </div>
   <div class="group">
     <button class="btn icon" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg class="i" viewBox="0 0 24 24"><path d="M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3"/></svg></button>
@@ -209,9 +224,16 @@ dialog .actions{justify-content:flex-end;margin:0}
   <section class="stage" id="stage" aria-label="Drawing area">
     <svg id="canvas" tabindex="0" role="application" aria-label="Canvas. Tab moves through nodes and edges, Enter selects, arrow keys move the selection."></svg>
     <div class="empty" id="empty">
-      <h2>An empty sheet</h2>
-      <p>Pick a shape above and drag it onto the paper, load an example, or type TikZ in the code panel.</p>
+      <h2>Draw in three steps</h2>
+      <ol>
+        <li><span>Pick <b>Box</b> or <b>Rounded</b> and drag on the paper.</span></li>
+        <li><span><b id="twice">Double-click</b> the shape to write in it.</span></li>
+        <li><span>Pick <b>Arrow</b> and drag from shape to shape.</span></li>
+      </ol>
+      <button id="tryflow">Load the flowchart example</button>
+      <p>Or type TikZ in the code panel.</p>
     </div>
+    <div class="hint" id="hint" role="status" hidden></div>
     <div class="readout" id="readout" hidden></div>
     <div class="inline" id="inline" hidden><input type="text" aria-label="Label (TeX)" spellcheck="false"><div class="err" role="alert" hidden></div></div>
     <div class="zoom" role="group" aria-label="Zoom">
@@ -1191,7 +1213,7 @@ const clone = v => JSON.parse(JSON.stringify(v));
 let scene = { version: 1, nodes: [], edges: [] };       // the only document state, always valid
 let undoStack = [], redoStack = [], lastCommit = { tag: null, time: 0 };
 let selNodes = new Set(), selEdges = new Set();         // node ids, edge indices
-let tool = "select", snap = true, pendingFrom = null;
+let tool = "select", locked = false, snap = true, pendingFrom = null;   // locked: the tool stays on after a shape
 const view = { z: 1, x: 0, y: 0 };                      // screen px = (x, y) + z * world px
 
 const nodeById = (id, s) => (s || scene).nodes.find(n => n.id === id);
@@ -1360,6 +1382,7 @@ function renderCanvas() {
   });
   renderOverlay(world);
   $("empty").hidden = scene.nodes.length > 0 || !!gesture;
+  showHint();
   $("zreset").textContent = Math.round(view.z * 100) + " %";
   if (focusKey) {
     const again = [...canvas.querySelectorAll("[data-key]")].find(e => e.getAttribute("data-key") === focusKey);
@@ -1367,11 +1390,11 @@ function renderCanvas() {
   }
 }
 function renderOverlay(world) {
-  const g = el("g", {}, world);
+  const g = el("g", {}, world), handles = tool === "select";   // else an arrow from a selected box would resize it
   for (const n of scene.nodes) if (selNodes.has(n.id)) {
     const { hw, hh } = halfSize(n), pad = 4 / (PX * view.z);
     el("rect", { class: "sel", x: X(n.x - hw - pad), y: Y(n.y + hh + pad), width: X(2 * (hw + pad)), height: X(2 * (hh + pad)), "stroke-width": px(1.5), style: "stroke-dasharray:" + px(5) + " " + px(4) }, g);
-    if (selNodes.size > 1 || selEdges.size) continue;
+    if (!handles || selNodes.size > 1 || selEdges.size) continue;
     const spots = [["nw", -1, 1], ["ne", 1, 1], ["sw", -1, -1], ["se", 1, -1]];
     if (n.shape !== "circle") {
       if (hw * PX * view.z > 26) spots.push(["n", 0, 1], ["s", 0, -1]);
@@ -1383,7 +1406,7 @@ function renderOverlay(world) {
         width: px(8), height: px(8), rx: px(2), "stroke-width": px(1.5), style: "cursor:" + cursor + "-resize" }, g);
     }
   }
-  if (selEdges.size === 1 && !selNodes.size && !(gesture && gesture.type === "end")) {
+  if (handles && selEdges.size === 1 && !selNodes.size && !(gesture && gesture.type === "end")) {
     const e = scene.edges[[...selEdges][0]], q = edgeGeometry(e, nodeById(e.from), nodeById(e.to));
     const dot = (name, p, cls, r) => el("circle", { class: cls, "data-handle": name, cx: X(p.x), cy: Y(p.y), r: px(r), "stroke-width": px(1.5) }, g);
     dot("bend", q.mid, "handle bend", 6);
@@ -1398,7 +1421,7 @@ function renderOverlay(world) {
     const [a, b] = overlay.box, x = Math.min(a.x, b.x), y = Math.max(a.y, b.y), w = Math.abs(a.x - b.x), h = Math.abs(a.y - b.y);
     const at = { class: "rubber", "stroke-width": px(1.5), style: "stroke-dasharray:" + px(5) + " " + px(4) };
     if (overlay.round) el("ellipse", { cx: X(x + w / 2), cy: Y(y - h / 2), rx: X(w / 2), ry: X(h / 2), ...at }, g);
-    else el("rect", { x: X(x), y: Y(y), width: X(w), height: X(h), ...at }, g);
+    else el("rect", { x: X(x), y: Y(y), width: X(w), height: X(h), rx: overlay.corners ? X(Math.min(ROUNDED * PT, w / 2, h / 2)) : null, ...at }, g);
   }
 }
 function render() {
@@ -1589,7 +1612,7 @@ canvas.addEventListener("pointermove", ev => {
       const m = Math.max(Math.abs(g.cur.x - g.start.x), Math.abs(g.cur.y - g.start.y));
       g.cur = { x: g.start.x + (g.cur.x < g.start.x ? -m : m), y: g.start.y + (g.cur.y < g.start.y ? -m : m) };
     }
-    overlay = { box: [g.start, g.cur], round: tool === "circle" || tool === "ellipse" };
+    overlay = { box: [g.start, g.cur], round: tool === "circle" || tool === "ellipse", corners: tool === "rounded" };
     renderCanvas();
     readout(mmToCm(Math.abs(g.cur.x - g.start.x)) + " × " + mmToCm(Math.abs(g.cur.y - g.start.y)) + " cm", (g.start.x + g.cur.x) / 2, Math.max(g.start.y, g.cur.y));
   } else if (g.type === "resize") resizeNode(g, p, step);
@@ -1635,8 +1658,9 @@ function finishPointer(ev) {
     if (pair[0] && pair[1] && pair[0] !== pair[1]) { pendingFrom = null; connect(pair[0], pair[1]); }
     else {
       pendingFrom = g.moved ? null : g.from_;
-      if (pendingFrom) { overlay = { target: pendingFrom }; toast("Now click the node the edge should lead to."); }
-      else if (!scene.nodes.length) toast("An edge joins two nodes: draw some shapes first.");
+      if (pendingFrom) overlay = { target: pendingFrom };            // the hint line says what is next
+      else if (scene.nodes.length < 2) toast("An arrow joins two shapes: draw them first.");
+      else if (g.moved) toast("An arrow starts on one shape and ends on another.");
       renderCanvas();
     }
     return;
@@ -1745,11 +1769,12 @@ function nearestBend(s, e, p, step) {
 }
 function createNode(g) {
   const click = !g.moved || (Math.abs(g.cur.x - g.start.x) < 2 && Math.abs(g.cur.y - g.start.y) < 2);
-  const shape = tool === "text" ? "rectangle" : tool, [id] = freshIds(scene, 1);
+  const shape = tool === "text" || tool === "rounded" ? "rectangle" : tool, [id] = freshIds(scene, 1);
   const n = { id, shape, x: g.start.x, y: g.start.y };
   if (tool === "text") n.label = "text"; else n.draw = NAVY;
+  if (tool === "rounded") n.rounded = true;
   let w = Math.abs(g.cur.x - g.start.x), h = Math.abs(g.cur.y - g.start.y);
-  if (click) [w, h] = { rectangle: [30, 10], circle: [15, 15], ellipse: [30, 15], text: [0, 0] }[tool];
+  if (click) [w, h] = { rectangle: [30, 10], rounded: [30, 10], circle: [15, 15], ellipse: [30, 15], text: [0, 0] }[tool];
   else {                                                   // an even size puts the centre on whole mm
     if (w % 2) w++;
     if (h % 2) h++;
@@ -1758,21 +1783,75 @@ function createNode(g) {
     if (tool === "text") w = h = 0;
   }
   applySize(n, w, h);
-  setTool("select");
-  if (commitOrToast(s => s.nodes.push(n))) select([id]); else render();
+  const kind = tool === "text" ? "text" : "shape";
+  if (!locked) setTool("select");
+  if (commitOrToast(s => s.nodes.push(n))) { learn(kind); select([id]); } else render();
 }
 function connect(from, to) {
   if (commitOrToast(s => s.edges.push({ from, to, arrow: "->" }))) {
-    setTool("select");
+    if (tool === "edge") learn("edge");
+    if (!locked) setTool("select");
     select([], [scene.edges.length - 1]);
   }
 }
-function setTool(t) {
+function setTool(t, lock) {
   tool = t;
+  if (locked && !lock) learn("lock");
+  locked = !!lock && t !== "select";
   if (t !== "edge") pendingFrom = null;
   if (!gesture) overlay = {};
-  for (const b of $("tools").querySelectorAll("[data-tool]")) b.setAttribute("aria-pressed", b.getAttribute("data-tool") === t);
+  for (const b of $("tools").querySelectorAll("[data-tool]")) {
+    const on = b.getAttribute("data-tool") === t;
+    b.setAttribute("aria-pressed", on);
+    b.toggleAttribute("data-locked", on && locked);
+  }
   canvas.setAttribute("data-tool", t);
+}
+
+/* ---- the hint line: what to do next with this tool ----
+   A hint goes away for good once the thing it explains was done three times. */
+const HINTS = "tikz-studio.hints", ENOUGH = 3;
+let learnt = {};
+try { const v = JSON.parse(localStorage.getItem(HINTS)); if (isObject(v)) learnt = v; } catch (err) { /* start afresh */ }
+function learn(what) {
+  if (learnt[what] >= ENOUGH) return;
+  learnt[what] = (learnt[what] || 0) + 1;
+  try { localStorage.setItem(HINTS, JSON.stringify(learnt)); } catch (err) { /* then only until the page closes */ }
+}
+const touch = matchMedia("(pointer:coarse)");
+const words = t => touch.matches ? t.replace(/ouble-click/g, "ouble-tap").replace(/\bclick/g, "tap") : t;
+function hintNow() {                          // [what it teaches, text]; null teaches nothing and always shows
+  if (!$("inline").hidden) return ["label", "Enter keeps the text, Esc cancels"];
+  if (tool === "edge" && pendingFrom) return [null, "Now click the shape the arrow should lead to"];
+  if (locked) return ["lock", (tool === "edge" ? "Draw several arrows" : tool === "text" ? "Place several texts" : "Draw several shapes") + (touch.matches ? ", then tap Select" : ", then press Esc")];
+  if (tool === "edge") return ["edge", scene.nodes.length < 2 ? "Draw two shapes first, then join them with an arrow" : "Drag from one shape to another"];
+  if (tool === "text") return ["text", "Click where the text should go"];
+  if (tool !== "select") return ["shape", "Drag to draw, or click for a standard size"];
+  if (selEdges.size === 1 && !selNodes.size) return ["edgelabel", "Double-click to label the arrow, pull its dot to bend it"];
+  if (selNodes.size === 1 && !selEdges.size) return ["label", nodeById([...selNodes][0]).label ? "Double-click to change the text" : "Double-click to write in it"];
+  if (scene.nodes.length && !selNodes.size && !selEdges.size) return ["label", "Double-click a shape to write in it"];
+  return null;
+}
+function showHint() {
+  const box = $("hint"), now = gesture && gesture.moved ? null : hintNow();
+  box.hidden = !now || learnt[now[0]] >= ENOUGH;
+  if (box.hidden) return;
+  if (box.textContent !== words(now[1])) box.textContent = words(now[1]);
+  // at the top, at the bottom if the figure is there, nowhere if it is at both
+  const free = at => {
+    box.setAttribute("data-at", at);
+    const s = canvas.getBoundingClientRect(), r = box.getBoundingClientRect(), pad = 8;
+    const a = { x: (r.left - s.left - pad - view.x) / (PX * view.z), y: -(r.top - s.top - pad - view.y) / (PX * view.z) };
+    const b = { x: (r.right - s.left + pad - view.x) / (PX * view.z), y: -(r.bottom - s.top + pad - view.y) / (PX * view.z) };
+    const hits = (x, y, w, h) => x + w > a.x && x - w < b.x && y + h > b.y && y - h < a.y;
+    return !scene.nodes.some(n => { const { hw, hh } = halfSize(n); return hits(n.x, n.y, hw, hh); })
+      && !scene.edges.some(e => {
+        const q = edgeGeometry(e, nodeById(e.from), nodeById(e.to)), l = q.label;
+        for (let k = 0; k <= 20; k++) { const p = curvePoint(q.curve, k / 20); if (hits(p.x, p.y, 0, 0)) return true; }
+        return !!l && hits(l.x, l.y, l.hw, l.hh);
+      });
+  };
+  if (!free("top") && !free("bottom")) { if (now[0]) box.hidden = true; else box.setAttribute("data-at", "top"); }
 }
 
 /* ---- label editing on the canvas ---- */
@@ -1788,6 +1867,7 @@ function openInline() {
   input.value = (node || edge).label || "";
   box.querySelector(".err").hidden = true;
   box.hidden = false;
+  showHint();
   input.focus();
   input.select();
 }
@@ -1797,8 +1877,10 @@ function closeInline(keep, leaving) {
   if (keep) {
     const t = inlineFor, problem = commit(s => setOrDrop(t.id ? nodeById(t.id, s) : s.edges[t.k], "label", typedLabel(input.value)));
     if (problem) { err.textContent = problem; err.hidden = false; if (!leaving) input.focus(); return false; }
+    if (input.value) learn(t.id ? "label" : "edgelabel");
   }
   box.hidden = true;
+  showHint();
   if (!leaving) canvas.focus({ preventScroll: true });
   return true;
 }
@@ -2013,7 +2095,7 @@ function buildInspector() {
     const k = t => h("kbd", {}, t);
     box.append(h("h2", {}, "Nothing selected"),
       h("p", {}, "Click a node or an edge to see all its options here. Shift-click or drag a frame to select several."),
-      h("p", {}, k("Enter"), " edit label  ", k("arrows"), " move 5 mm  ", k("Shift"), " 1 mm  ", k("Ctrl D"), " duplicate  ", k("Space"), " + drag: pan  ", k("Ctrl"), " + wheel: zoom"));
+      h("p", {}, k("Double-click"), " or ", k("Enter"), " write in it  ", k("arrows"), " move 5 mm  ", k("Shift"), " 1 mm  ", k("Ctrl D"), " duplicate  ", k("Space"), " + drag: pan  ", k("Ctrl"), " + wheel: zoom"));
     return;
   }
   const ids = [...selNodes], ks = [...selEdges];
@@ -2401,6 +2483,8 @@ $("examples").addEventListener("change", () => {
   $("examples").value = "";
   if (has(EXAMPLES, v)) replaceScene(EXAMPLES[v]);
 });
+$("tryflow").addEventListener("click", () => { replaceScene(EXAMPLES.flow); canvas.focus({ preventScroll: true }); });
+$("twice").textContent = words("Double-click");
 
 /* ===================== local server: preview and import ===================== */
 var server = { ok: false, tex: false, llm: false, note: "" };
@@ -2579,7 +2663,8 @@ function finishImport(mine, r) {
 function problemOfAny(s) { try { return problemOf(s); } catch (err) { return "unreadable scene"; } }
 
 /* ===================== toolbar and keyboard ===================== */
-$("tools").addEventListener("click", ev => { const b = ev.target.closest("[data-tool]"); if (b) { setTool(b.getAttribute("data-tool")); renderCanvas(); } });
+$("tools").addEventListener("click", ev => { const b = ev.target.closest("[data-tool]"); if (b && ev.detail < 3) { setTool(b.getAttribute("data-tool")); renderCanvas(); } });
+$("tools").addEventListener("dblclick", ev => { const b = ev.target.closest("[data-tool]"); if (b) { setTool(b.getAttribute("data-tool"), true); renderCanvas(); } });
 $("undo").addEventListener("click", undo);
 $("redo").addEventListener("click", redo);
 $("snap").addEventListener("click", () => { snap = !snap; $("snap").setAttribute("aria-pressed", snap); });
@@ -2636,8 +2721,8 @@ document.addEventListener("keydown", ev => {
   else if (key === "f") fit();
   else if (key === "g" && selNodes.size === 2 && !selEdges.size) connect(...selNodes);
   else {
-    const to = { v: "select", r: "rectangle", c: "circle", e: "ellipse", t: "text", g: "edge" }[key];
-    if (to && !gesture) { setTool(to); renderCanvas(); }
+    const to = { v: "select", r: "rectangle", o: "rounded", c: "circle", e: "ellipse", t: "text", g: "edge" }[key];
+    if (to && !gesture) { setTool(to, ev.shiftKey); renderCanvas(); }
   }
 });
 document.addEventListener("keyup", ev => { if (ev.key === " ") { spaceDown = false; if (!gesture) canvas.removeAttribute("data-pan"); } });

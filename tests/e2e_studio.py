@@ -551,6 +551,88 @@ def check_keyboard(s):
     s.js("select(), 0")
 
 
+def check_tools_and_hints(s):
+    p, tool = s.page, lambda name: s.page.locator(f".tool[data-tool={name}]")
+    hint = p.locator("#hint")
+    names = ["Select", "Box", "Rounded", "Circle", "Ellipse", "Text", "Arrow"]
+    eq(p.locator("#tools .tool span").all_inner_texts(), names, "every tool shows its name")
+
+    ok(p.locator("#empty li").count() == 3 and hint.is_hidden(), "an empty sheet: three steps, no hint")
+    p.get_by_role("button", name="Load the flowchart example").click()
+    eq(len(s.scene()["nodes"]), 5, "the button loads the example")
+    ok(p.locator("#empty").is_hidden(), "and the steps go")
+    p.locator("#undo").click()
+    eq(s.scene()["nodes"], [], "which is undoable")
+
+    # one shape, then a label, then an arrow: the hint names each next step
+    tool("rounded").click()
+    ok("Drag to draw" in hint.inner_text(), "hint for a shape tool")
+    ok(p.locator("#tryflow").is_hidden(), "nothing in the way of the first drag")
+    s.drag((-50, 30), (-20, 20))
+    eq(s.scene()["nodes"], [{"id": "n1", "shape": "rectangle", "x": -35, "y": 25, "draw": "#1F3A5F", "minw": 30, "minh": 10, "rounded": True}], "rounded box")
+    eq(s.js("tool"), "select", "one click on a tool: one shape")
+    eq(hint.inner_text(), "Double-click to write in it", "hint after drawing")
+    p.mouse.dblclick(*s.at(-35, 25))
+    ok("Enter keeps" in hint.inner_text(), "hint while writing")
+    p.keyboard.type("Start")
+    p.keyboard.press("Enter")
+    eq(s.node("n1")["label"], "Start", "written into the shape")
+    p.keyboard.press("o")
+    s.click(20, 25)                                   # by clicking: the standard size
+    n2 = s.node("n2")
+    eq((n2["rounded"], n2["minw"], n2["minh"]), (True, 30, 10), "O is the shortcut")
+    tool("edge").click()
+    eq(hint.inner_text(), "Drag from one shape to another", "hint for the arrow")
+    eq(p.locator("[data-handle]").count(), 0, "no handles while drawing")
+    s.drag((5.5, 25), (-35, 25))                      # from the border of the selected box: not a resize
+    eq((s.scene()["edges"], s.node("n2")), ([{"from": "n2", "to": "n1", "arrow": "->"}], n2), "arrow from a selected box")
+    ok("label the arrow" in hint.inner_text(), "hint after an arrow")
+    tool("edge").click()
+    s.click(20, 25)
+    ok("Now click the shape" in hint.inner_text(), "arrow by two clicks: what is next")
+    p.keyboard.press("Escape")
+
+    # double click: the tool stays
+    tool("circle").dblclick()
+    ok(tool("circle").get_attribute("data-locked") is not None, "visibly locked")
+    ok("Esc" in hint.inner_text(), "says how to leave")
+    for x in (-40, 0, 40):
+        s.click(x, -20)
+    eq([n["shape"] for n in s.scene()["nodes"][2:]], ["circle"] * 3, "three circles in a row")
+    eq(s.js("[tool, locked]"), ["circle", True], "still on")
+    p.keyboard.press("Escape")
+    eq((s.js("[tool, locked]"), p.locator("[data-locked]").count()), (["select", False], 0), "Esc leaves it")
+    tool("edge").dblclick()
+    s.drag((-40, -20), (0, -20))
+    s.drag((0, -20), (40, -20))
+    eq(len(s.scene()["edges"]), 3, "several arrows")
+    tool("edge").click()
+    eq(s.js("[tool, locked]"), ["edge", False], "a single click unlocks")
+    p.keyboard.press("Shift+R")
+    eq(s.js("[tool, locked]"), ["rectangle", True], "Shift and the key lock, too")
+    p.keyboard.press("v")
+    eq(s.js("[tool, locked]"), ["select", False], "another tool")
+
+    # five shapes later the hint for shapes is gone, also after a reload
+    p.keyboard.press("r")
+    ok(hint.is_hidden(), "learnt")
+    p.reload()
+    p.wait_for_function("() => server.ok")
+    p.keyboard.press("r")
+    ok(hint.is_hidden(), "still learnt")
+
+    # the hint never lies on the figure: top, else bottom, else not at all
+    def bar(i, y): return {"id": i, "shape": "rectangle", "x": 0, "y": y, "minw": 80, "minh": 8, "draw": "#000000"}
+    s.js("learnt = {}")
+    s.load({"version": 1, "nodes": [bar("a", 0), bar("b", -90)], "edges": []})
+    s.js("view.z = 1; view.x = canvas.clientWidth / 2; view.y = 25; setTool('edge'); renderCanvas()")
+    eq(hint.get_attribute("data-at"), "bottom", "moves out of the way")
+    s.js("view.y = canvas.clientHeight / 2; setTool('edge'); renderCanvas()")
+    eq((hint.is_visible(), hint.get_attribute("data-at")), (True, "top"), "back at the top")
+    s.js("nodeById('b').y = -Math.round((canvas.clientHeight - 55) / 4); view.y = 25; renderCanvas()")
+    ok(hint.is_hidden(), "no free place: no hint")
+
+
 # ---------------------------------------------------------------- geometry
 PT_MM = 25.4 / 72                                     # PDF points
 MARK = "\\fill[fill={rgb,255:red,1;green,2;blue,3}] (0,0) rectangle (0.1,0.1);\n"
@@ -717,9 +799,9 @@ def main():
             return page
 
         checks = [check_draw_and_edit, check_edges, check_code, check_pending_input, check_undo, check_multi, check_untrusted,
-                  lambda s: check_import(s, args.shots), check_nothing_is_lost, check_preview, check_persistence, check_keyboard]
+                  lambda s: check_import(s, args.shots), check_nothing_is_lost, check_preview, check_persistence, check_keyboard, check_tools_and_hints]
         names = ["draw, connect, move, resize", "edges: bend and reconnect", "code panel", "typed but not yet confirmed", "undo and redo", "multi-select, align, inspector",
-                 "untrusted labels", "import: all outcomes", "nothing is lost", "preview and TeX errors", "autosave and files", "keyboard only"]
+                 "untrusted labels", "import: all outcomes", "nothing is lost", "preview and TeX errors", "autosave and files", "keyboard only", "tool names, rounded, locked tools, hints"]
         for name, check in zip(names, checks):
             page = open_page(viewport={"width": 1400, "height": 860})
             page.goto(url)

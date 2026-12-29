@@ -35,9 +35,9 @@ Without a server, `tikzscene/studio.html` also opens by double click: drawing an
 
 | To | Do |
 |---|---|
-| draw a box or an ellipse | press `R` or `E`, then drag. One shape per key press. |
+| draw a box, a rounded box, an ellipse | press `R`, `O` or `E`, then drag |
+| draw several in a row | double-click the tool (or `Shift` with its key); `Esc` leaves it |
 | write a label | double-click the shape, type, press Enter. TeX such as `$\Delta r$` works. |
-| round the corners | select the box, tick "rounded" in the panel |
 | draw an arrow | press `G`, then drag from one shape to another |
 | bend an arrow | pull the dot in its middle |
 | copy a shape | `Ctrl+D` |
@@ -142,7 +142,7 @@ python3 tests/bench_llm.py                        # import benchmark on tests/co
 
 ## Next
 
-* names under the toolbar icons, a "Rounded box" button, a diamond
+* a diamond
 * free lines and named points
 
 ## Licence
