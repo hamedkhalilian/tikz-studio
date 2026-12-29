@@ -1,0 +1,12 @@
+% expected: arrowheads -- commutative diagram drawn with plain nodes
+\begin{tikzpicture}[>=stealth, scale=1.5]
+  \node (A) at (0,2) {$A \times_C B$};
+  \node (B) at (3,2) {$B$};
+  \node (C) at (0,0) {$A$};
+  \node (D) at (3,0) {$C$};
+  \path[->] (A) edge node[above] {$\pi_2$} (B)
+            (A) edge node[left] {$\pi_1$} (C)
+            (B) edge node[right] {$g$} (D)
+            (C) edge node[below] {$f$} (D);
+  \path[->, dashed] (A) edge node[above right] {$\varphi$} (D);
+\end{tikzpicture}

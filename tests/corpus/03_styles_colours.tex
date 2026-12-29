@@ -1,0 +1,13 @@
+% expected: matched -- styles, xcolor mixing, line widths
+\begin{tikzpicture}[
+    source/.style={draw=blue!60!black, fill=blue!15, rounded corners, minimum width=2.6cm, minimum height=0.9cm},
+    risk/.style={draw=red!70!black, fill=red!10, very thick, minimum width=2.6cm, minimum height=0.9cm},
+    link/.style={->, semithick, gray}, >=Stealth]
+  \node[source] (rates) at (0,3) {Rates};
+  \node[source] (credit) at (0,1.5) {Credit};
+  \node[source] (fx) at (0,0) {FX};
+  \node[risk] (var) at (5,1.5) {VaR 99\,\%};  % the limit is 5\% higher
+  \draw[link] (rates) -- (var);
+  \draw[link] (credit) -- (var);
+  \draw[link] (fx) -- (var);
+\end{tikzpicture}

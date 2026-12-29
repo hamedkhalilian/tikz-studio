@@ -1,0 +1,408 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx,xcolor,booktabs,tabularx,array,enumitem,caption,subcaption,microtype,parskip,titlesec}
+\usepackage[colorlinks,linkcolor=navy,urlcolor=navy]{hyperref}
+\definecolor{navy}{HTML}{1F3A5F}
+\definecolor{amber}{HTML}{B7791F}
+\titleformat{\section}{\Large\bfseries\color{navy}}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\large\bfseries\color{navy}}{\thesubsection}{0.7em}{}
+\captionsetup{font=small,labelfont={bf,color=navy}}
+\setlist{itemsep=2pt,topsep=3pt}
+\theoremstyle{plain}\newtheorem{proposition}{Proposition}
+\newcommand{\plain}[1]{\par\smallskip\noindent{\color{amber}\rule[-0.4ex]{3pt}{2.2ex}}\hspace{0.6em}\textbf{In plain words.} #1\par\smallskip}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\title{\color{navy}\textbf{TikZ Studio}\\[4pt]\large Drawing LaTeX figures with the mouse, without losing the code\\[2pt]\normalsize Ideas and technical design}
+\author{Hamed Khalilian}
+\date{December 2026}
+\begin{document}
+\maketitle
+
+\begin{abstract}\noindent
+TikZ draws excellent figures in LaTeX, but one writes them as code and sees the result only after compiling.
+TikZ Studio puts a drawing canvas and the code side by side and keeps the two in step. It is a small program that runs
+on your own computer. Four ideas carry it: (1)~the figure is stored once, as a small table of facts, and both canvas and code
+are views of it; (2)~writing the code and reading it back are exact inverses, which can be stated and tested as a mathematical
+law; (3)~foreign TikZ is imported by letting \TeX{} \emph{measure} it instead of guessing; (4)~the result is believed only after two
+compiled pictures have been compared. This document explains these ideas from the beginning, then the technical details, the
+measured results and the limits.
+\end{abstract}
+
+\setcounter{tocdepth}{1}\tableofcontents
+\clearpage
+
+\section{The problem}
+
+A figure in a scientific LaTeX document is often written in TikZ. A box with an arrow looks like this:
+
+\begin{verbatim}
+\node[draw, rounded corners] (a) at (0,0) {Start};
+\node[draw]                  (b) at (0,-2) {Compute};
+\draw[->] (a) -- (b);
+\end{verbatim}
+
+This has real advantages: the fonts match the text, formulas work inside the figure, and the file can be compared and
+versioned like any other text. The price is the working style. To move a box one changes a number, compiles, looks, and
+changes the number again.
+
+The usual way out is a drawing program that exports TikZ. That direction is easy. The hard direction is the way \emph{back}:
+once somebody has edited the exported code, or the figure was written by hand, the drawing program can no longer open it.
+One then has to choose between mouse and code. TikZ Studio is built so that one does not have to choose.
+
+\begin{figure}[h]\centering
+\includegraphics[width=\textwidth]{figures/studio.png}
+\caption{The Studio. Left: the canvas, with the dashed ``retry'' arrow selected. Top right: its properties. Bottom right: the
+TikZ code; the highlighted line belongs to the selected arrow.}\label{fig:studio}
+\end{figure}
+
+\section{Idea 1: one truth, two views}
+
+A program with a canvas \emph{and} a text editor has a classic problem: two copies of the same thing, which slowly drift apart.
+The Studio avoids it by having only one copy. The figure is a \emph{scene}: a list of nodes (shapes and texts) and a list
+of edges (lines and arrows between nodes). Canvas and code are both computed from it (Figure~\ref{fig:scene}).
+
+\begin{figure}[h]\centering
+\includegraphics[width=\textwidth]{figures/scene.pdf}
+\caption{The scene is the only truth. A mouse movement changes the scene; the canvas and the code are drawn from it again.}\label{fig:scene}
+\end{figure}
+
+The scene is stored as JSON, a common text format for structured data. One node and one edge:
+
+\begin{verbatim}
+{"id": "n0", "shape": "rectangle", "x": 0, "y": 0, "minw": 24, "minh": 9,
+ "draw": "#000099", "fill": "#EBEBFF", "rounded": true, "label": "Read"}
+{"from": "n0", "to": "n1", "arrow": "->"}
+\end{verbatim}
+
+\begin{table}[h]\centering\small
+\begin{tabularx}{\textwidth}{@{}lYY@{}}\toprule
+ & Must be given & May be given \\\midrule
+Node & name, shape (rectangle, circle, ellipse), position & minimum size, inner distance, colours of border, fill and text, line width, rounded corners, label\\
+Edge & the two nodes it joins & arrowheads, bend angle, colour, line width, dashed, label\\\bottomrule
+\end{tabularx}
+\caption{What a scene can say. Labels are ordinary LaTeX, so \texttt{\$\textbackslash Delta r\$} works.}
+\end{table}
+
+An edge does not store coordinates. It stores the names of its two nodes. Move a node, and its arrows follow, because there is
+nothing else they could do. This is why the Studio works with \emph{relations} (``Start leads to Compute'') and not with loose
+lines.
+
+\plain{Think of a contact list. Your phone and your laptop show the same list; you never edit two lists. The scene is that list,
+and canvas and code are two screens.}
+
+\section{Idea 2: an exact way back}\label{sec:law}
+
+Let $S$ be the set of valid scenes and $T$ the set of texts. The program has two functions:
+\[
+E : S \to T \quad\text{(write the TikZ code)},\qquad
+D : T \rightharpoonup S \quad\text{(read it back)}.
+\]
+$D$ is partial: for a text that $E$ did not write in this exact form, $D$ refuses instead of guessing. The central law is
+\begin{equation}\label{eq:law}
+D(E(m)) = m\qquad\text{for every valid scene } m .
+\end{equation}
+
+\begin{proposition}
+If \eqref{eq:law} holds, then
+\begin{enumerate}[label=(\alph*)]
+\item $E$ is injective: different scenes give different code;
+\item $E(D(t)) = t$ for every text $t$ that $E$ has written.
+\end{enumerate}
+\end{proposition}
+\begin{proof}
+(a) If $E(m)=E(m')$, apply $D$ to both sides: $m=m'$. (b) Let $t=E(m)$. Then $E(D(t))=E(D(E(m)))=E(m)=t$.
+\end{proof}
+
+So nothing gets lost in either direction. You can save a figure, close everything, open the \code{.tex} file a year later, and the
+mouse works again. No extra project file is needed, because the code itself holds the whole scene. You may also edit the code by hand:
+as long as it keeps the same form, $D$ reads it; otherwise it counts as foreign and takes the way of Section~\ref{sec:import}.
+
+\subsection{Why this needs a canonical form}
+
+The law fails as soon as one meaning can be written in two ways. Suppose a scene could contain
+\code{"dashed":~false}, and could also leave the field out. Both mean ``not dashed'' and give the same code, so $D$
+cannot know which of the two to return. Every meaning must therefore have exactly \emph{one} representation, a
+\emph{canonical form}:
+
+\begin{itemize}
+\item \textbf{Lengths are whole millimetres.} No decimal fractions inside the program, so no rounding surprises. The code
+shows centimetres, and the conversion only moves a decimal point: $238 \mapsto 23.8$, $240 \mapsto 24$.
+\item \textbf{Colours} are written \code{\#RRGGBB} with capital letters.
+\item \textbf{A field that equals the TikZ default is left out}, always.
+\item \textbf{Labels} must have balanced braces and may not contain characters that break a line of code. The brace rule
+cannot be expressed as a regular expression, since balanced brackets form a context-free language, not a regular one; it is checked by a small counter.
+\end{itemize}
+
+$E$ writes every node and every edge in one fixed pattern on one line, with the options always in the same order. This is what makes $D$
+short: about 180 lines of Python.
+
+\subsection{A useful side effect}
+
+The same scene always gives the same bytes. A file fingerprint (SHA-256) of the figure therefore changes exactly when the figure
+changes, apart from hash collisions, which are negligible in practice. Version control stays quiet when nothing has really
+happened.
+
+\subsection{How the law is tested}
+
+A proof about the program text would be long, so the law is tested instead, in three ways: on hundreds of random scenes, including
+scenes built to be nasty; on \emph{every} character of the Unicode basic plane inside a label, each of which must either be refused
+or survive the round trip; and between the two implementations. The browser contains its own JavaScript version of $E$, $D$ and the
+check, so that drawing also works without the server, and random scenes must give identical results in both languages.
+
+\section{The editor}
+
+The editor is one HTML file of about 2{,}700 lines without external libraries. A few details decide whether it feels right.
+
+\subsection{Showing what \TeX{} will draw}
+
+The canvas must agree with \TeX{} without calling \TeX{} at every mouse movement. So it repeats TikZ's own geometry. For a label of
+width $w$ and height $h$ and inner distance $p$, let $a = w/2+p$ and $b=h/2+p$. The half sizes of the three shapes are, before the
+minimum size is applied,
+\[
+\text{rectangle: } (a,\,b),\qquad
+\text{circle: } \sqrt{a^2+b^2},\qquad
+\text{ellipse: } (\sqrt2\,a,\ \sqrt2\,b).
+\]
+The ellipse formula says that the corner of the text box lies exactly on the curve: $(a/\sqrt2a)^2+(b/\sqrt2b)^2=\tfrac12+\tfrac12=1$.
+
+\subsection{Curved arrows}
+
+\code{to[bend left=}$\alpha$\code{]} is a cubic Bézier curve. It leaves the first node at the angle $+\alpha$ to the connecting line and arrives at
+the second one at $-\alpha$. With $d$ the distance of the two border points $P_0,P_3$ and $u$ the unit vector from $P_0$ to $P_3$,
+\[
+P_1 = P_0 + 0.3915\,d\;R_{\alpha}u,\qquad P_2 = P_3 - 0.3915\,d\;R_{-\alpha}u,
+\]
+where $R_\alpha$ is the rotation by $\alpha$. The number $0.3915$ is TikZ's own. It is close to
+$\tfrac43(\sqrt2-1)/\sqrt2\approx0.3905$, the value for which a bend of $45^\circ$ looks like a quarter of a circle.
+
+When you pull the dot in the middle of an arrow, the program searches the bend angle whose curve passes closest to the mouse. It stores
+only that angle, not the curve.
+
+\subsection{Labels the browser cannot set}
+
+Simple formulas are drawn by the browser. Tables, paragraph boxes and unusual commands are sent to \TeX, and the canvas shows the
+returned picture. The real size of the label is then known, so borders and arrows are right as well.
+
+\section{Idea 3: import by measuring, not guessing}\label{sec:import}
+
+Section~\ref{sec:law} covers code that the Studio wrote. But most figures were written by people, with loops, styles, relative positions and private
+commands. For example:
+
+{\small
+\begin{verbatim}
+\begin{tikzpicture}[scale=1.2, >=Stealth,
+  box/.style={draw=blue!60!black, fill=blue!8, rounded corners,
+              minimum width=2.4cm, minimum height=9mm}]
+  \foreach \x/\t in {0/Read, 1/Measure, 2/Compare}
+    \node[box] (n\x) at (3*\x,0) {\t};
+  \foreach \a/\b in {0/1, 1/2} \draw[->] (n\a) -- (n\b);
+  \draw[->, dashed] (n2) to[bend left=35] node[midway, auto] {retry} (n1);
+\end{tikzpicture}
+\end{verbatim}}
+
+One could write a program that understands all of this. It would have to be a second \TeX. One could ask a language model to translate it. It would
+often be nearly right, which is the worst case, because small errors are hard to see. The Studio does something else.
+\textbf{\TeX{} already knows the answer:} to draw the figure it must work out every position, colour and loop. We only have to ask it.
+
+\begin{figure}[h]\centering
+\includegraphics[width=\textwidth]{figures/import.pdf}
+\caption{Importing foreign TikZ. The dashed path is only used for label texts that \TeX{} could not tell.}\label{fig:import}
+\end{figure}
+
+\subsection{Asking \TeX}
+
+Before the figure is compiled, the Studio inserts a few definitions that wrap internal commands of TikZ. Each wrapper notes
+something and then calls the original command, so the picture does not change. Noted are, among others:
+
+\begin{itemize}
+\item for each node: the final position after all scaling and shifting, shape, size, colours and line width;
+\item for each path: where it starts and ends, its bend, dash pattern, colour and arrowheads;
+\item the \emph{text} of each label, taken at the moment TikZ hands it to \TeX. Loop variables and private commands are already
+replaced at this point, while known commands such as \code{\textbackslash sigma} are kept as they are.
+\end{itemize}
+
+The notes are written into the PDF as a hidden record, which the Studio reads and turns into a draft scene. For the example above it
+produces, without any language model:
+
+{\small
+\begin{verbatim}
+\node[draw=c000099, fill=cEBEBFF, rounded corners, minimum width=2.4cm,
+      minimum height=0.9cm] (n1) at (3.6,0) {Measure};
+...
+\draw[->, dashed] (n2) to[bend left=35] node[midway, auto] {retry} (n1);
+\end{verbatim}}
+
+(The Studio writes each command on one line; it is broken here to fit the page.) The loops are resolved, the factor $1.2$ is
+multiplied in ($3\cdot1.2=3.6$), and the mixed colours have become numbers.
+
+\subsection{The small role of the language model}
+
+Some texts cannot be noted, for instance when a label is built in an unusual way. Only then, and only if you have installed one, a small language model \emph{on
+your own computer} is asked: ``What is the text of these nodes?'' It gets a fixed form to fill in and at most three attempts. Where \TeX{} has measured the
+figure, the model cannot move a box, because it is never asked for positions. If \TeX{} could not measure anything, the model may propose a whole scene, but such an import is never called matched. Its answer is a proposal and passes the same comparison as everything else.
+
+\section{Idea 4: do not trust, compare}
+
+A program that reports ``imported'' should know that it is true. So the new code is compiled, the original is compiled, and the two \emph{pictures} are
+compared.
+
+\subsection{Why this is harder than it sounds}
+
+Comparing pixel by pixel fails at once. Positions are rounded to whole millimetres, so each coordinate can move by up to $0.5$~mm, and two objects can drift
+apart by up to about $1$~mm along each axis. At 100 dots per inch, 1~mm is about 4 pixels, while a small letter is about 6
+pixels high. If one tolerates 4 pixels everywhere, an \emph{r} passes for an \emph{s}. If one tolerates nothing, every rounded figure is rejected.
+
+The solution is a tolerance that is \emph{local but rigid}. Let $A$ and $B$ be the sets of ink pixels of the two pictures. A pixel $x \in A$ is \emph{explained} if there is
+one shift $s$, at most 5 pixels in each direction, and a $9\times9$ window $W$ containing $x$ (at least two pixels inside its border) such that
+\[
+A \cap W = (B+s)\cap W .
+\]
+A part may move, but everything around it must move along \emph{with it}, and the empty pixels count too. (In the program the equality is a little softer: strong
+ink needs at least weak ink as its partner, because of the grey edges of letters.) The same is tested in the other direction. Finer tests for words, flat colours
+and pale lines follow.
+
+\plain{Imagine two tracing-paper copies of a town map. A house may sit slightly to the left on one of them. But if you slide the paper until the house fits, its garden
+and fence must fit as well.}
+
+This would be slow in plain Python, so each picture is stored as \emph{one very large integer}, one bit per pixel. Shifting the picture is a bit shift, and comparing
+two pictures is a bitwise AND. A million pixels are handled in microseconds, without any numerical library.
+
+\begin{figure}[h]\centering
+\begin{subfigure}{0.49\textwidth}\centering\includegraphics[width=\linewidth]{figures/overlay-good.png}\caption{The real import: \emph{matched}.}\end{subfigure}\hfill
+\begin{subfigure}{0.49\textwidth}\centering\includegraphics[width=\linewidth]{figures/overlay-bad.png}\caption{Three errors put in on purpose: \emph{approximate}.}\end{subfigure}
+\caption{Original and import laid over each other. Grey is in both, reddish only in the original, bluish only in the import. On the right the first arrow points the
+wrong way, the dashed line is solid, and one letter differs (``retro''). The comparison reports all three places.}\label{fig:overlay}
+\end{figure}
+
+\subsection{Two witnesses}
+
+The comparison sees pixels. It cannot always tell one arrowhead style from another, or two very similar dash patterns. \TeX{} can, since it knows which option was used.
+The word \emph{matched} is therefore given only if \emph{both} agree: the pictures show no difference, \emph{and} the measurement noted nothing that a scene cannot express.
+
+\begin{table}[h]\centering\small
+\begin{tabularx}{\textwidth}{@{}lYl@{}}\toprule
+Result & Meaning & Canvas\\\midrule
+exact & the Studio's own code, read back with $D$ & replaced\\
+matched & compiled, compared, no difference found & replaced\\
+approximate & something differs; the message says what and where & you decide, side by side\\
+render-only & no usable scene & unchanged\\\bottomrule
+\end{tabularx}
+\caption{The four possible results of an import.}
+\end{table}
+
+\section{Results on real figures}
+
+The import was tried on 2{,}031 pictures from public collections and from the examples of the TikZ manual. Of these, 1{,}561 compiled on the test machine, and in 980 of them
+\TeX{} found nodes to measure. No language model was used; a figure typically took about 3 seconds.
+
+\begin{table}[h]\centering\small
+\begin{tabular}{@{}lrr@{}}\toprule
+ & \multicolumn{2}{c}{Can a scene express the figure?}\\\cmidrule(l){2-3}
+Result & yes (196) & no (784)\\\midrule
+matched & 70 & 0\\
+only the arrowheads differ & 16 & 0\\
+approximate & 49 & 42\\
+only partly imported & 37 & 351\\
+no usable scene & 23 & 388\\
+error in the source & 1 & 3\\\bottomrule
+\end{tabular}
+\caption{Import without a language model. The split into ``yes'' and ``no'' comes from \TeX's first measurement.}\label{tab:results}
+\end{table}
+
+Two things matter in Table~\ref{tab:results}. First, the zero in the right column: no figure that the Studio cannot express was reported as matched. Second, all 86 results in the first two rows were also checked
+by eye, and none was wrong.
+
+Two things limit it. The import was improved on these same figures, so new ones may do somewhat worse. And only 196 of the 980 figures fit the present scene format at all.
+
+The picture comparison alone was also tested on 16 random crowded pictures on which nothing had been tuned. It found 538 of 548 errors that had been put in. In the
+other direction it is strict: of 48 correct but rounded pictures it accepted only 30. An error therefore tends to be a false alarm, not a false promise.
+
+\section{Safety}
+
+Two parts of the program deserve suspicion: a web server on your computer, and \TeX{} code from strangers.
+
+\textbf{The server} listens only on \code{127.0.0.1}, so other computers cannot reach it. That alone is not enough, because any web page open in your browser could
+also send requests to this address. Every request is therefore checked before anything else happens: it must name this server (\code{Host}), must not come from
+another site (\code{Origin}), and must be JSON, which a foreign web form cannot send. Only the one file given at the start can be read or written; no request can name another.
+
+\textbf{\TeX{} is a programming language} and can read files. On Linux it runs in four layers of protection:
+\begin{enumerate}
+\item the kernel itself (Landlock) allows it to read only the system and \TeX{} folders and to write only to its own temporary folder;
+\item afterwards the list of opened files is checked, and the result is thrown away if anything else was touched;
+\item running other programs is switched off;
+\item memory, time and output size are limited.
+\end{enumerate}
+The first layer is needed: tests showed that pdf\TeX's own protection still lets some commands read files such as \code{/etc/passwd}. With a Windows \TeX{} started from WSL most of
+these layers do not apply, so there it should be used for your own files only.
+
+\textbf{The language model} is contacted only on the same machine unless this is changed on purpose. Hidden instructions in a pasted figure can at worst produce a wrong scene, and
+a wrong scene still has to pass the comparison.
+
+\section{Saving into a living document}\label{sec:save}
+
+The Studio can open one \code{.tex} file directly and save into it. That file belongs to you, and perhaps to a text editor that is open at the same time.
+
+\begin{figure}[h]\centering
+\includegraphics[width=\textwidth]{figures/save.pdf}
+\caption{Saving. The hash is a fingerprint of the file's content. Hand-written TikZ is also kept as \code{.bak} before the first replacement.}\label{fig:save}
+\end{figure}
+
+\begin{itemize}
+\item \textbf{Only the picture is replaced}, from \code{\textbackslash begin\{tikzpicture\}} to \code{\textbackslash end\{tikzpicture\}}. Every other character stays, including line endings
+and encoding.
+\item \textbf{Nothing is overwritten unnoticed} (Figure~\ref{fig:save}). This method is called \emph{optimistic concurrency}: do not lock the file, but check at the end whether the basis is still the same.
+\item \textbf{The step is atomic.} The new content goes to a temporary file, which then takes the old one's name. A crash leaves either the old or the new file, never half of one.
+\item \textbf{Unsaved work survives} a closed browser tab: it is kept in the browser, separately for each file.
+\end{itemize}
+
+\section{How it is built and tested}
+
+\begin{table}[h]\centering\small
+\begin{tabularx}{\textwidth}{@{}lYr@{}}\toprule
+Part & Task & Lines\\\midrule
+\code{model.py} & what a valid scene is & 334\\
+\code{serialize.py}, \code{parse.py} & $E$ and $D$ & 279\\
+\code{render.py} & \TeX{} to pixels, in the sandbox & 586\\
+\code{oracle.py} & comparing two pictures & 958\\
+\code{importer.py}, \code{llm.py} & measuring, optional model, decision & 1{,}381\\
+\code{labels.py} & labels set by \TeX & 95\\
+\code{figurefile.py} & safe saving & 174\\
+\code{server.py} & local web server & 418\\
+\code{studio.html} & the editor & 2{,}701\\\bottomrule
+\end{tabularx}
+\caption{The parts of TikZ Studio. At run time it needs only Python's standard library, a \TeX{} installation and \code{pdftoppm}.}
+\end{table}
+
+The interfaces between the parts were written down before the parts were built, so each part can be tested alone. At the time of writing, 163 automatic tests run (one is skipped on the test machine because a requirement is missing), and
+33 checks run in a real browser: drawing, saving, a conflict with another program, reloading with unsaved work, and importing.
+
+\section{Limits and next steps}
+
+\begin{itemize}
+\item \textbf{Shapes.} Rectangle, circle and ellipse only. A diamond, the usual sign for a decision in a flowchart, is missing.
+\item \textbf{Free lines.} A line must join two nodes. Plots, grids, brackets and free curves cannot be expressed. Free lines and named points would raise the number of expressible test figures from 196 to at most 785.
+It is the most useful next step, and it changes the file format.
+\item \textbf{Clarity.} Toolbar icons have no visible names, and rounded corners are hidden in the side panel.
+\item \textbf{``Matched'' is strong evidence, not a proof.} Differences of a few pixels can escape.
+\item \textbf{One picture per file.}
+\item \textbf{Tested systematically on Linux only}, with Chrome. Windows works through WSL (Linux inside Windows) but has not been tested systematically.
+\end{itemize}
+
+\section{Words used here}
+
+\begin{description}[style=nextline,leftmargin=1.2em,font=\normalfont\bfseries\color{navy}]
+\item[Canonical form] A rule that gives every meaning exactly one spelling.
+\item[Hash, fingerprint] A number of fixed length computed from a file. If the file changes, the number changes. Two different files with the same SHA-256 number are not known.
+\item[Hook] A small piece of code that is called when another program reaches a certain point.
+\item[Injective] Different inputs give different outputs, so the input can be recovered.
+\item[Language model] A program that predicts text. Here it is small, local and optional.
+\item[Partial function] A function that may refuse some inputs.
+\item[Sandbox] A closed area in which a program can do no harm outside.
+\item[TikZ] The most widely used drawing language for LaTeX.
+\end{description}
+
+\end{document}

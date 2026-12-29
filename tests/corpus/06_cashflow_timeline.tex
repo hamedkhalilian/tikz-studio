@@ -1,0 +1,10 @@
+% expected: not-matched -- ticks and arrows that end at bare coordinates
+\begin{tikzpicture}[>=stealth]
+  \draw[->] (0,0) -- (10,0) node[right] {$t$};
+  \foreach \t in {0,2,...,8} {
+    \draw (\t,0.1) -- (\t,-0.1) node[below] {\t};
+  }
+  \foreach \t in {2,4,6} \draw[->, blue] (\t,0) -- (\t,1) node[above] {$c$};
+  \draw[->, blue] (8,0) -- (8,2) node[above] {$N + c$};
+  \draw[->, red] (0,0) -- (0,-1.6) node[below] {$-P_0$};
+\end{tikzpicture}

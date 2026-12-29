@@ -1,0 +1,12 @@
+% expected: arrowheads -- held out: binomial short-rate tree with nested \foreach
+\begin{tikzpicture}[x=2.4cm, y=0.9cm]
+  \foreach \n in {0,1,2}
+    \foreach \k in {0,...,\n}
+      \node (r-\n-\k) at (\n, 2*\k-\n) {$r_{\n,\k}$};
+  \foreach \n/\m in {0/1, 1/2}
+    \foreach \k in {0,...,\n} {
+      \pgfmathtruncatemacro{\u}{\k+1}
+      \draw[->] (r-\n-\k) -- (r-\m-\u);
+      \draw[->] (r-\n-\k) -- (r-\m-\k);
+    }
+\end{tikzpicture}

@@ -1,0 +1,17 @@
+% expected: arrowheads -- held out: pipeline with styles, positioning and a feedback loop
+\begin{tikzpicture}[
+    node distance=1cm and 1.5cm,
+    stage/.style={draw=teal!80!black, fill=teal!10, rounded corners, minimum height=0.8cm},
+    result/.style={stage, fill=orange!30, draw=orange!80!black, thick},
+    flow/.style={->, thick, black!70}]
+  \node[stage] (scen) {Inputs $\Delta x$};
+  \node[stage, right=of scen] (sens) {Score per group};
+  \node[stage, right=of sens] (opt) {Optimise};
+  \node[result, below=of opt] (best) {Best choice};
+  \node[stage, below=of sens] (check) {Cross-check};
+  \draw[flow] (scen) -- (sens);
+  \draw[flow] (sens) -- (opt);
+  \draw[flow] (opt) -- (best);
+  \draw[flow] (best) -- (check);
+  \draw[flow, dashed] (check) -- node[left] {readjust} (sens);
+\end{tikzpicture}

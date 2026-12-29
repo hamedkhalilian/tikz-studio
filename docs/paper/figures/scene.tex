@@ -1,0 +1,18 @@
+\documentclass[border=3pt]{standalone}
+\usepackage[T1]{fontenc}\usepackage{lmodern,amsmath,tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\definecolor{navy}{HTML}{1F3A5F}\definecolor{amber}{HTML}{B7791F}\definecolor{brick}{HTML}{9B3B2E}\definecolor{leaf}{HTML}{2F6B4F}
+\tikzset{>=Stealth, font=\small, b/.style={draw=navy, thick, rounded corners=2pt, align=center, inner sep=6pt, minimum height=11mm},
+ f/.style={b, fill=navy, text=white}, a/.style={b, draw=amber, fill=amber!10}, r/.style={b, draw=brick, text=brick}, g/.style={b, draw=leaf, fill=leaf!10}, l/.style={font=\footnotesize, align=center, inner sep=2pt}}
+\begin{document}
+\begin{tikzpicture}
+\node[f] (s) {Scene\\(JSON, whole mm)};
+\node[b, left=26mm of s] (c) {Canvas\\mouse and keyboard};
+\node[b, right=26mm of s] (t) {TikZ code};
+\node[b, right=20mm of t] (p) {Picture};
+\draw[->] ([yshift=2mm]c.east) -- node[l,above]{edit} ([yshift=2mm]s.west);
+\draw[->] ([yshift=-2mm]s.west) -- node[l,below]{draw} ([yshift=-2mm]c.east);
+\draw[->] ([yshift=2mm]s.east) -- node[l,above]{$E$: write} ([yshift=2mm]t.west);
+\draw[->] ([yshift=-2mm]t.west) -- node[l,below]{$D$: read back} ([yshift=-2mm]s.east);
+\draw[->] (t) -- node[l,above]{pdf\TeX} (p);
+\end{tikzpicture}\end{document}

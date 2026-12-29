@@ -1,0 +1,15 @@
+% expected: arrowheads -- positioning library, edge labels, a full document
+\documentclass{article}
+\usepackage{tikz}
+\usetikzlibrary{positioning, shapes.geometric}
+\begin{document}
+\begin{tikzpicture}[node distance=1.2cm and 2cm]
+  \node[draw, rounded corners, minimum width=3cm, minimum height=1cm] (start) {Load positions};
+  \node[draw, minimum width=3cm, minimum height=1cm, below=of start] (price) {Reprice at $t_1$};
+  \node[draw, ellipse, below=of price] (ok) {Limit ok?};
+  \node[draw, right=of ok] (alert) {Alert desk};
+  \draw[->] (start) -- (price);
+  \draw[->] (price) -- (ok);
+  \draw[->] (ok) -- node[above] {no} (alert);
+\end{tikzpicture}
+\end{document}

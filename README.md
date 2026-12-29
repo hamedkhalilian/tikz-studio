@@ -1,0 +1,150 @@
+# TikZ Studio
+
+Draw a figure and get its TikZ, or paste TikZ and tune it with the mouse. One small local program; nothing leaves your computer.
+
+![A flowchart drawn from an empty sheet, with the code written along the way](docs/images/demo.gif)
+
+* **Draw** shapes, labels and arrows. The TikZ code is written along the way.
+* **Go back.** Open the code again, a year later, and carry on with the mouse. No extra project file.
+* **Import** TikZ that somebody else wrote, with loops and styles. TeX itself reports the positions, and the result is compared with the original.
+
+[Full demo video (1:37)](docs/demo.mp4) · [How it works, explained from the beginning (PDF)](docs/paper/tikz-studio.pdf)
+
+It is young: rectangles, circles, ellipses, text and arrows between them. No diamond, free lines or plots yet. Tested on Linux with Chrome; Windows with WSL has not been tested systematically.
+
+## Start (Windows with WSL, or Linux)
+
+Once, in the WSL/Ubuntu terminal:
+
+```bash
+sudo apt install python3 poppler-utils texlive-latex-extra texlive-pictures texlive-fonts-recommended
+```
+
+Then, from this folder:
+
+```bash
+python3 -m tikzscene.server
+```
+
+Open the address it prints (http://127.0.0.1:8765/) in Chrome or Edge. Stop with Ctrl+C.
+The line at the bottom right of the page says whether TeX and the local model were found.
+
+Without a server, `tikzscene/studio.html` also opens by double click: drawing and code work, preview and import do not.
+
+### Drawing in one minute
+
+| To | Do |
+|---|---|
+| draw a box or an ellipse | press `R` or `E`, then drag. One shape per key press. |
+| write a label | double-click the shape, type, press Enter. TeX such as `$\Delta r$` works. |
+| round the corners | select the box, tick "rounded" in the panel |
+| draw an arrow | press `G`, then drag from one shape to another |
+| bend an arrow | pull the dot in its middle |
+| copy a shape | `Ctrl+D` |
+
+### Editing a file in place
+
+```bash
+python3 -m tikzscene.server --file figures/flow.tex --open
+```
+
+**Save** (Ctrl+S) then writes the picture back into that file. Everything outside the `tikzpicture` stays as it is; a complete document gets the two TikZ libraries if it lacks them. The file must hold exactly one picture (or be empty or new). A file that another program changed in the meantime is not overwritten without asking, and hand-written TikZ is kept as `flow.tex.bak` before it is replaced.
+
+### Optional: a local model for import
+
+Import works without one: TeX itself measures the picture and tells the label texts.
+A model is asked only for texts that TeX could not tell, and for pictures that TeX could not measure. Start without it.
+
+```bash
+curl -fsSL https://ollama.com/install.sh | sh      # inside WSL
+ollama pull qwen2.5-coder:7b                        # 4.7 GB download, about 5.4 GB of free memory
+```
+
+| Setting (environment variable) | Meaning |
+|---|---|
+| `TIKZ_LLM_MODEL` | another model, e.g. `qwen2.5-coder:3b`: smaller and faster |
+| `TIKZ_LLM_BASE` | another address. Only this machine is accepted unless `TIKZ_LLM_ALLOW_REMOTE=1`. |
+| `TIKZ_PDFLATEX`, `TIKZ_PDFTOPPM` | other programs than those on `PATH` |
+| `TIKZ_WORKDIR` | where TeX's temporary folders go |
+
+Install Ollama **inside** WSL: by default WSL does not reach an Ollama that runs on the Windows side through 127.0.0.1.
+
+## How it works
+
+```
+canvas  <->  scene (JSON)  --E-->  TikZ  --pdflatex-->  picture
+                  ^                                        |
+                  |                                     compare
+foreign TikZ --TeX tells positions, colours, lines, texts--+
+             --local model: only the texts still missing
+```
+
+The scene is the only truth; canvas and code are two views of it.
+An import is never believed because a program says so: the result is compiled and compared with a compilation of your original.
+
+| Result | Meaning | Canvas |
+|---|---|---|
+| exact | TikZ Studio's own code, read back without a model | replaced |
+| matched | compiled, and the comparison found no difference | replaced |
+| approximate | something differs, perhaps a lot; the message says what is known | you decide, side by side |
+| render-only | no usable scene | unchanged |
+
+| File in `tikzscene/` | Role |
+|---|---|
+| `scene.schema.json`, `model.py` | what a scene is, and the check |
+| `serialize.py`, `parse.py` | E: scene to TikZ, and its exact inverse D |
+| `render.py` | TeX to pixels, with the source treated as hostile |
+| `oracle.py` | do two pictures show the same? |
+| `labels.py` | labels the browser cannot set (tables, `\parbox`, font sizes): TeX sets them, the canvas shows the picture |
+| `llm.py`, `importer.py` | the local model; measure, ask for what is missing, check, repeat |
+| `server.py`, `studio.html` | the local web server; the editor |
+
+`CONTRACT.md` holds the interfaces between them.
+
+## What is guaranteed, and what is not
+
+* `from_tikz(to_tikz(m)) == m` for every valid scene `m`.
+* A valid scene compiles if its labels are ordinary text that pdfLaTeX has characters for. Farsi, Greek letters and signs like ≤ typed directly do not compile (the editor says so); mathematics in `$...$` does.
+* **"matched" is strong evidence, not a proof.** Differences of a few pixels can escape. The docstring of `oracle.py` lists the known cases with numbers.
+* A scene knows rectangles, circles, ellipses, text, and straight or bent edges between nodes. Plots, free paths, grids, brackets, other shapes and dotted lines cannot be expressed. Such pictures end as approximate or render-only.
+* TeX runs without shell access, confined to its own folder, with limits on time, memory and output. The confinement needs Linux or WSL with a Linux TeX. **With a Windows MiKTeX (`pdflatex.exe`) most of it does not apply**; use that only for your own files. That setup has not been tested.
+
+## Tried on real figures (December 2026)
+
+2,031 pictures from public collections (PetarV-/TikZ, janosh/diagrams, walmes/Tikz, MartinThoma/LaTeX-examples,
+xinychen/awesome-latex-drawing) and the examples of the TikZ manual. 1,561 compiled here, and in 980 TeX found nodes to measure.
+Imported **without a model**, typically in about 3 seconds:
+
+| | matched | only the arrowheads differ | approximate | only partly | no usable scene | error in the source |
+|---|---|---|---|---|---|---|
+| 196 that a scene can express, judged by the first measurement | 70 | 16 | 49 | 37 | 23 | 1 |
+| 784 that it cannot | 0 | 0 | 42 | 351 | 388 | 3 |
+
+All 86 results in the first two columns were also compared by eye; none was wrong. The import was improved on these same
+figures, so new ones may do somewhat worse. The figures themselves are not part of this package.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests -t .        # about 4 minutes; parts are skipped without TeX, node or jsonschema
+python3 tests/e2e_studio.py                       # the editor in a real browser (needs playwright and Chrome)
+python3 tests/e2e_full.py                         # browser + server + TeX + local model, nothing faked
+python3 tests/bench_llm.py                        # import benchmark on tests/corpus
+```
+
+## Scene format
+
+* Lengths: whole **millimetres**, y up. Colours: `#RRGGBB`, upper case.
+* `pad` (inner sep) is in whole points.
+* Optional fields are **omitted** when they equal the TikZ default.
+* Labels are raw TeX.
+* A bent edge may span at most about 35 cm per axis: beyond that TikZ itself stops with "Dimension too large".
+
+## Next
+
+* names under the toolbar icons, a "Rounded box" button, a diamond
+* free lines and named points
+
+## Licence
+
+[MIT](LICENSE). Built by Hamed Khalilian with Claude as coding partner.

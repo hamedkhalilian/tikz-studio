@@ -1,0 +1,24 @@
+\documentclass[border=3pt]{standalone}
+\usepackage[T1]{fontenc}\usepackage{lmodern,amsmath,tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\definecolor{navy}{HTML}{1F3A5F}\definecolor{amber}{HTML}{B7791F}\definecolor{brick}{HTML}{9B3B2E}\definecolor{leaf}{HTML}{2F6B4F}
+\tikzset{>=Stealth, font=\small, b/.style={draw=navy, thick, rounded corners=2pt, align=center, inner sep=6pt, minimum height=11mm},
+ f/.style={b, fill=navy, text=white}, a/.style={b, draw=amber, fill=amber!10}, r/.style={b, draw=brick, text=brick}, g/.style={b, draw=leaf, fill=leaf!10}, l/.style={font=\footnotesize, align=center, inner sep=2pt}}
+\begin{document}
+\begin{tikzpicture}[node distance=9mm and 12mm]
+\node[b] (o) {Your TikZ\\(any style)};
+\node[f, right=of o] (h) {pdf\TeX{}\\with hooks};
+\node[b, right=of h] (d) {Draft scene:\\positions, colours,\\edges, texts};
+\node[b, right=22mm of d] (e) {New TikZ\\$E(\text{scene})$};
+\node[a, below=16mm of e] (cmp) {Compare the\\two pictures};
+\node[b, below=16mm of h] (po) {Picture of\\your original};
+\node[g, below=12mm of cmp, xshift=-30mm] (m) {matched};
+\node[r, below=12mm of cmp, xshift=6mm] (n) {approximate:\\you decide};
+\node[b, dashed, above=9mm of e] (llm) {Local model (optional):\\only texts still missing};
+\draw[->] (o) -- (h); \draw[->] (h) -- (d); \draw[->] (d) -- node[l,above]{check} (e);
+\draw[->] (e) -- node[l,right]{pdf\TeX} (cmp);
+\draw[->] (o.south) |- node[l,above right]{pdf\TeX} (po);
+\draw[->] (po) -- (cmp);
+\draw[->] (cmp) -- node[l,left=2mm]{no difference, and\\nothing noted} (m); \draw[->] (cmp) -- node[l,right=1mm]{otherwise} (n);
+\draw[->, dashed] (d.north) |- (llm); \draw[->, dashed] (llm) -- (e);
+\end{tikzpicture}\end{document}

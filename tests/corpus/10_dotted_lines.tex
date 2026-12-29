@@ -1,0 +1,8 @@
+% expected: not-matched -- a dotted line and a diamond are not in the scene model
+\begin{tikzpicture}
+  \node[draw, diamond, aspect=2] (q) at (0,0) {Ready?};
+  \node[draw] (yes) at (4,1) {Go};
+  \node[draw] (no) at (4,-1) {Wait};
+  \draw[->] (q) -- (yes);
+  \draw[->, dotted, thick] (q) -- (no);
+\end{tikzpicture}

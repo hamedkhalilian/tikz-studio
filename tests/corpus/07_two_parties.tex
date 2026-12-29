@@ -1,0 +1,9 @@
+% expected: matched -- two bent edges between two parties
+\begin{tikzpicture}[>=Stealth, party/.style={draw, thick, fill=yellow!20, minimum width=3cm, minimum height=1.2cm}]
+  \node[party] (send) at (0,0) {Sender};
+  \node[party] (recv) at (7,0) {Receiver};
+  \node[party, fill=white] (arch) at (0,-3) {Archive};
+  \draw[->, thick] (send) to[bend left=20] node[midway, above] {sends $K$} (recv);
+  \draw[->, thick, blue] (recv) to[bend left=20] node[midway, below, black] {returns $L + s$} (send);
+  \draw[->] (arch) -- node[right] {old copies} (send);
+\end{tikzpicture}

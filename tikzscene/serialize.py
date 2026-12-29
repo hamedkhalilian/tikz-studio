@@ -1,0 +1,96 @@
+"""E : Scene -> TikZ.
+
+A pure function: the same scene always gives the same text, and the input
+is never modified. Every line has one fixed shape, which is what lets
+parse.py invert it exactly.
+"""
+from __future__ import annotations
+
+from .model import BEGIN, END, HEADER, NAMED, color_name, mm_to_cm, validate
+
+PREAMBLE = (
+    "\\documentclass[tikz,border=4pt]{standalone}\n"
+    "\\usetikzlibrary{arrows.meta,shapes.geometric}\n"
+)
+
+
+def to_tikz(scene: dict) -> str:
+    """The tikzpicture environment, ready to paste into a document."""
+    validate(scene)
+    out = [HEADER, BEGIN]
+    for hex6 in sorted(_custom_colours(scene)):
+        out.append(f"  \\definecolor{{{color_name(hex6)}}}{{HTML}}{{{hex6[1:]}}}")
+    out += ["  " + _node(n) for n in scene["nodes"]]
+    out += ["  " + _edge(e) for e in scene["edges"]]
+    out.append(END)
+    return "\n".join(out) + "\n"
+
+
+def wrap_document(tikz: str) -> str:
+    """A standalone document around one or more tikzpictures."""
+    return PREAMBLE + "\\begin{document}\n" + tikz + "\\end{document}\n"
+
+
+def to_document(scene: dict) -> str:
+    return wrap_document(to_tikz(scene))
+
+
+def _custom_colours(scene):
+    used = set()
+    for n in scene["nodes"]:
+        used.update(n[f] for f in ("draw", "fill", "textcolor") if f in n)
+    for e in scene["edges"]:
+        if "color" in e:
+            used.add(e["color"])
+    return used - set(NAMED)
+
+
+def _node(n):
+    opts = []
+    if n["shape"] != "rectangle":
+        opts.append(n["shape"])
+    if "draw" in n:
+        opts.append("draw" if n["draw"] == "#000000" else f"draw={color_name(n['draw'])}")
+    if "fill" in n:
+        opts.append(f"fill={color_name(n['fill'])}")
+    if "textcolor" in n:
+        opts.append(f"text={color_name(n['textcolor'])}")
+    if "width" in n:
+        opts.append(n["width"])
+    if n.get("rounded"):
+        opts.append("rounded corners")
+    w, h = n.get("minw"), n.get("minh")
+    if w is not None and w == h:
+        opts.append(f"minimum size={mm_to_cm(w)}cm")
+    else:
+        if w is not None:
+            opts.append(f"minimum width={mm_to_cm(w)}cm")
+        if h is not None:
+            opts.append(f"minimum height={mm_to_cm(h)}cm")
+    if "pad" in n:
+        opts.append(f"inner sep={n['pad']}pt")
+    o = f"[{', '.join(opts)}]" if opts else ""
+    return (f"\\node{o} ({n['id']}) at ({mm_to_cm(n['x'])},{mm_to_cm(n['y'])})"
+            f" {{{n.get('label', '')}}};")
+
+
+def _edge(e):
+    opts = []
+    if "arrow" in e:
+        opts.append(e["arrow"])
+    if "color" in e:
+        opts.append(f"draw={color_name(e['color'])}")
+    if "width" in e:
+        opts.append(e["width"])
+    if e.get("dashed"):
+        opts.append("dashed")
+    o = f"[{', '.join(opts)}]" if opts else ""
+    b = e.get("bend")
+    if b is None:
+        conn = "--"
+    elif b > 0:
+        conn = f"to[bend left={b}]"
+    else:
+        conn = f"to[bend right={-b}]"
+    lab = f" node[midway, auto] {{{e['label']}}}" if "label" in e else ""
+    return f"\\draw{o} ({e['from']}) {conn}{lab} ({e['to']});"

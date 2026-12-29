@@ -1,0 +1,7 @@
+% expected: not-matched -- a function plot has no nodes and edges
+\begin{tikzpicture}[domain=0:4]
+  \draw[->] (-0.2,0) -- (4.4,0) node[right] {$K$};
+  \draw[->] (0,-0.2) -- (0,3.2) node[above] {payoff};
+  \draw[thick, blue] plot (\x,{max(0,\x-2)});
+  \draw[thick, red, dashed] plot[smooth] (\x,{0.12*\x*\x+0.1});
+\end{tikzpicture}

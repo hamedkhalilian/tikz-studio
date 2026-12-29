@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "nodes": [
+    {"id": "start", "shape": "rectangle", "x": 0, "y": 60, "minw": 30, "minh": 10,
+     "draw": "#1F3A5F", "fill": "#1F3A5F", "textcolor": "#FFFFFF", "rounded": true, "label": "Start"},
+    {"id": "calc", "shape": "rectangle", "x": 0, "y": 40, "minw": 30, "minh": 10,
+     "draw": "#1F3A5F", "label": "Compute $\\Delta r$"},
+    {"id": "valid", "shape": "ellipse", "x": 0, "y": 20,
+     "draw": "#B7791F", "width": "thick", "label": "Valid?"},
+    {"id": "done", "shape": "rectangle", "x": 0, "y": 0, "minw": 30, "minh": 10,
+     "draw": "#B7791F", "fill": "#B7791F", "textcolor": "#FFFFFF", "rounded": true, "label": "Done"},
+    {"id": "reject", "shape": "rectangle", "x": 45, "y": 20,
+     "draw": "#9B3B2E", "textcolor": "#9B3B2E", "label": "Reject \\& log"}
+  ],
+  "edges": [
+    {"from": "start", "to": "calc", "arrow": "->", "color": "#40587A"},
+    {"from": "calc", "to": "valid", "arrow": "->", "color": "#40587A"},
+    {"from": "valid", "to": "done", "arrow": "->", "color": "#40587A", "label": "yes"},
+    {"from": "valid", "to": "reject", "arrow": "->", "color": "#9B3B2E", "label": "no"},
+    {"from": "reject", "to": "calc", "arrow": "->", "dashed": true, "bend": -30, "label": "retry"}
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "tikz-studio/scene-v1.schema.json",
+  "title": "TikZ Studio scene, version 1",
+  "description": "Lengths are integer millimetres in TikZ orientation (y up). Colours are '#RRGGBB' in upper case. Optional fields are omitted when they equal the TikZ default. Not expressible here, checked in model.validate: unique ids, edges naming real nodes, balanced braces in labels, curved edges within TikZ's reach.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "nodes", "edges"],
+  "properties": {
+    "version": {"type": "integer", "const": 1},
+    "nodes": {"type": "array", "items": {"$ref": "#/definitions/node"}},
+    "edges": {"type": "array", "items": {"$ref": "#/definitions/edge"}}
+  },
+  "definitions": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9]{0,15}$"},
+    "xy": {"type": "integer", "minimum": -500, "maximum": 500},
+    "size": {"type": "integer", "minimum": 1, "maximum": 300},
+    "color": {"type": "string", "pattern": "^#[0-9A-F]{6}$"},
+    "nonBlack": {"allOf": [{"$ref": "#/definitions/color"}, {"not": {"const": "#000000"}}]},
+    "width": {"enum": ["ultra thin", "very thin", "semithick", "thick", "very thick", "ultra thick"]},
+    "label": {"type": "string", "minLength": 1, "maxLength": 400, "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*$"},
+    "flag": {"type": "boolean", "const": true},
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "shape", "x", "y"],
+      "properties": {
+        "id": {"$ref": "#/definitions/id"},
+        "shape": {"enum": ["rectangle", "circle", "ellipse"]},
+        "x": {"$ref": "#/definitions/xy"},
+        "y": {"$ref": "#/definitions/xy"},
+        "minw": {"$ref": "#/definitions/size"},
+        "minh": {"$ref": "#/definitions/size"},
+        "pad": {"description": "inner sep in pt; omitted = the TikZ default, 3.333pt", "type": "integer", "minimum": 0, "maximum": 40},
+        "draw": {"$ref": "#/definitions/color"},
+        "fill": {"$ref": "#/definitions/color"},
+        "textcolor": {"$ref": "#/definitions/nonBlack"},
+        "width": {"$ref": "#/definitions/width"},
+        "rounded": {"$ref": "#/definitions/flag"},
+        "label": {"$ref": "#/definitions/label"}
+      },
+      "allOf": [
+        {"if": {"required": ["width"]}, "then": {"required": ["draw"]}},
+        {"if": {"required": ["rounded"]}, "then": {"properties": {"shape": {"const": "rectangle"}}}}
+      ]
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to"],
+      "properties": {
+        "from": {"$ref": "#/definitions/id"},
+        "to": {"$ref": "#/definitions/id"},
+        "arrow": {"enum": ["->", "<-", "<->"]},
+        "bend": {"type": "integer", "minimum": -90, "maximum": 90, "not": {"const": 0}},
+        "color": {"$ref": "#/definitions/nonBlack"},
+        "width": {"$ref": "#/definitions/width"},
+        "dashed": {"$ref": "#/definitions/flag"},
+        "label": {"$ref": "#/definitions/label"}
+      }
+    }
+  }
+}

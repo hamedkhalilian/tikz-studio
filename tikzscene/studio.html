@@ -1,0 +1,2701 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>TikZ Studio</title>
+<link rel="icon" href="data:,">
+<style>
+:root{
+  color-scheme:light;
+  --paper:#FBFAF7; --ink:#1F3A5F; --ink-soft:#40587A; --amber:#B7791F; --accent:#93600F;
+  --chrome:#F1EFE9; --panel:#FFFFFF; --field:#FBFAF7; --hover:#E7E3DA;
+  --line:#DEE1E7; --line-major:#C3CAD5; --on-ink:#FFFFFF;
+  --grid:#E9EBEF; --grid-major:#D6DBE3; --grid-axis:#B9C3D1;
+  --code-bg:#14202E; --code-fg:#D8E0EA; --code-dim:#8CA0B6; --code-line:#23374A; --code-hl:#2A3B4D;
+  --danger:#9B3B2E; --danger-bg:#FBF1EF;
+  --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --serif:"Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
+  --mono:"JetBrains Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,"DejaVu Sans Mono",monospace;
+  --tex:"Latin Modern Roman","CMU Serif","STIX Two Text","Cambria",Georgia,"Times New Roman",serif;
+  --texmath:"Latin Modern Math","Latin Modern Roman","CMU Serif","STIX Two Math","Cambria Math","Times New Roman",serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
+  color-scheme:dark;
+  /* The paper stays light: labels and lines default to black, and the page the
+     figure ends up on is white. Dark paper would show colours that are not true. */
+  --paper:#ECE9E1; --ink:#C9D7E8; --ink-soft:#9DB0C6; --amber:#D69A3C; --accent:#E3B266;
+  --chrome:#101923; --panel:#182430; --field:#0F1822; --hover:#26384A;
+  --line:#2B3C4D; --line-major:#3E5368; --on-ink:#101923;
+  --grid:#DDD9CF; --grid-major:#CBC8BF; --grid-axis:#AAB0B4;
+  --code-bg:#0B131C; --code-line:#1D2C3B; --code-hl:#223346;
+  --danger:#E08E80; --danger-bg:#33211F;
+}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font-family:var(--sans);font-size:13px;color:var(--ink);background:var(--chrome);display:flex;flex-direction:column;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+header{display:flex;align-items:center;gap:8px 12px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+h1{font-family:var(--serif);font-weight:600;font-size:19px;letter-spacing:.2px;margin:0 6px 0 0;white-space:nowrap}
+h1 b{color:var(--amber);font-weight:600}
+.spacer{flex:1 1 0}
+.group{display:flex;gap:6px;align-items:center}
+.toolbar{display:flex;gap:4px;align-items:center;background:var(--chrome);padding:4px;border-radius:10px;border:1px solid var(--line)}
+.tool{width:34px;height:34px;display:grid;place-items:center;border:0;background:transparent;border-radius:7px;cursor:pointer;color:var(--ink-soft);transition:background .12s,color .12s}
+.tool:hover{background:var(--hover);color:var(--ink)}
+.tool[aria-pressed=true]{background:var(--ink);color:var(--on-ink)}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none;flex:none}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:0 11px;border-radius:7px;border:1px solid var(--line);background:var(--panel);cursor:pointer;transition:background .12s,border-color .12s;white-space:nowrap}
+.btn:hover:not(:disabled){background:var(--hover);border-color:var(--line-major)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn[aria-pressed=true],.btn.primary{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}
+.btn.primary:hover:not(:disabled){background:var(--ink-soft)}
+.btn.icon{padding:0;width:34px}
+.btn.danger{color:var(--danger)}
+.btn.danger:hover{background:var(--danger-bg);border-color:var(--danger)}
+.btn svg.i{width:16px;height:16px}
+
+main{flex:1 1 auto;display:flex;min-height:0}
+.stage{flex:1 1 0;position:relative;min-width:0;background:var(--paper);overflow:hidden}
+#canvas{width:100%;height:100%;display:block;touch-action:none;cursor:default;user-select:none;-webkit-user-select:none}
+#canvas:focus-visible{outline-offset:-3px}
+#canvas[data-tool=rectangle],#canvas[data-tool=circle],#canvas[data-tool=ellipse],#canvas[data-tool=text],#canvas[data-tool=edge]{cursor:crosshair}
+#canvas[data-pan=ready]{cursor:grab} #canvas[data-pan=on]{cursor:grabbing}
+.node{cursor:move} .edge{cursor:pointer} [data-tool=edge] .node{cursor:crosshair}
+.node:focus,.edge:focus{outline:none}
+.node:focus-visible .focus,.edge:focus-visible .focus{stroke:var(--amber);opacity:.55}
+.focus{fill:none;stroke:none;pointer-events:none}
+.ghost{fill:none;stroke:#8A93A0;stroke-dasharray:2 3;opacity:.7;pointer-events:none}
+.sel{fill:none;stroke:#B7791F;stroke-dasharray:5 4;pointer-events:none}
+.halo{fill:none;stroke:#B7791F;opacity:.3;pointer-events:none;stroke-linecap:round}
+.handle{fill:#fff;stroke:#B7791F}
+.bend{fill:#B7791F;stroke:#fff;cursor:grab}
+.end{cursor:grab}
+.guide{stroke:#B7791F;fill:none;pointer-events:none}
+.target{fill:#B7791F;fill-opacity:.12;stroke:#B7791F;pointer-events:none}
+.rubber{fill:#B7791F;fill-opacity:.06;stroke:#B7791F;stroke-dasharray:5 4;pointer-events:none}
+.lbl{pointer-events:none;white-space:pre}
+.empty{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);text-align:center;color:#40587A;pointer-events:none;width:min(340px,80%)}
+.empty h2{font-family:var(--serif);font-weight:500;font-size:22px;color:#1F3A5F;margin:0 0 6px}
+.empty p{line-height:1.55;margin:0}
+.readout{position:absolute;pointer-events:none;background:#1F3A5F;color:#fff;font-family:var(--mono);font-size:11px;padding:2px 6px;border-radius:5px;white-space:nowrap;transform:translate(-50%,-100%)}
+.zoom{position:absolute;left:12px;bottom:12px;display:flex;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.zoom button{border:0;background:transparent;min-width:34px;height:32px;padding:0 9px;cursor:pointer;font-variant-numeric:tabular-nums}
+.zoom button:hover{background:var(--hover)} .zoom button:focus-visible{outline-offset:-2px}
+.zoom button+button{border-left:1px solid var(--line)}
+.toast{position:absolute;left:50%;bottom:58px;transform:translateX(-50%);max-width:min(520px,90%);background:#1F3A5F;color:#fff;padding:9px 14px;border-radius:8px;line-height:1.45;box-shadow:0 4px 18px #0004}
+.inline{position:absolute;transform:translate(-50%,-50%);width:220px;max-width:80%}
+.inline input{width:100%;height:32px;border:2px solid #B7791F;border-radius:6px;background:#fff;color:#1F3A5F;padding:0 8px;font-family:var(--mono);font-size:13px}
+.inline .err{background:#FBF1EF;color:#9B3B2E;padding:4px 8px;border-radius:0 0 6px 6px}
+
+.split{flex:0 0 7px;cursor:col-resize;background:var(--chrome);border-left:1px solid var(--line);border-right:1px solid var(--line);touch-action:none}
+.split:hover,.split:focus-visible{background:var(--amber);outline:0}
+aside{flex:0 0 auto;width:clamp(330px,var(--side,460px),70vw);display:flex;flex-direction:column;background:var(--panel);min-height:0;min-width:0}
+.inspector{flex:0 1 auto;max-height:52%;overflow-y:auto;padding:12px 14px;border-bottom:1px solid var(--line)}
+.inspector h2{font-size:13px;font-weight:600;margin:0 0 10px}
+.inspector p{color:var(--ink-soft);line-height:1.6;margin:0 0 8px}
+.inspector kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line-major);border-radius:4px;padding:0 4px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:9px 14px}
+.f{display:grid;grid-template-columns:70px minmax(0,1fr);align-items:center;gap:2px 8px;min-width:0}
+.f.wide{grid-column:1/-1}
+.f>label,.f>.cap{color:var(--ink-soft)}
+.f .ctl{display:flex;align-items:center;gap:6px;min-width:0}
+.f .msg{grid-column:2;color:var(--ink-soft);line-height:1.45} .f .msg.bad{color:var(--danger)}
+.f .unit{color:var(--ink-soft);flex:none}
+input[type=text],select{height:30px;border:1px solid var(--line-major);border-radius:6px;padding:0 8px;background:var(--field);width:100%;min-width:0}
+input[aria-invalid=true]{border-color:var(--danger)}
+input.code{font-family:var(--mono);font-size:12.5px}
+input[type=color]{flex:0 0 32px;width:32px;height:30px;padding:2px;border:1px solid var(--line-major);border-radius:6px;background:var(--field);cursor:pointer}
+input[type=checkbox]{accent-color:var(--amber);width:16px;height:16px;flex:none;margin:0}
+input[type=range]{accent-color:var(--amber);width:100%;min-width:0}
+input:disabled,select:disabled{opacity:.4}
+.seg{display:flex;border:1px solid var(--line-major);border-radius:6px;overflow:hidden;width:100%}
+.seg button{flex:1;border:0;background:var(--field);height:28px;cursor:pointer;display:grid;place-items:center;padding:0 6px}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button:hover{background:var(--hover)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--on-ink)} .seg button:focus-visible{outline-offset:-3px}
+.actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}
+.actions .btn{min-height:30px;padding:0 9px} .actions .btn.icon{padding:0}
+
+.work{flex:1 1 0;display:flex;flex-direction:column;background:var(--code-bg);color:var(--code-fg);min-height:0}
+.bar{display:flex;align-items:center;gap:6px;padding:7px 10px;border-bottom:1px solid var(--code-line);flex-wrap:wrap}
+.tab,.cbtn{border:1px solid transparent;background:transparent;color:var(--code-dim);height:28px;padding:0 10px;border-radius:6px;cursor:pointer;font-size:12px}
+.tab[aria-selected=true]{background:var(--code-hl);color:var(--code-fg)}
+.cbtn{border-color:#35506A;color:var(--code-fg)} .cbtn:hover:not(:disabled),.tab:hover{background:var(--code-hl);color:var(--code-fg)}
+.cbtn:disabled{opacity:.5;cursor:default}
+.pane{flex:1 1 0;min-height:0;display:flex;flex-direction:column}
+.editor{position:relative;flex:1 1 0;min-height:0;overflow:hidden}
+.editor pre,.editor textarea{position:absolute;inset:0;margin:0;padding:12px 14px;border:0;font-family:var(--mono);font-size:12.5px;line-height:20px;white-space:pre;tab-size:2;letter-spacing:0;overflow:auto}
+.editor pre{pointer-events:none;overflow:hidden}
+.editor textarea{width:100%;height:100%;resize:none;background:transparent;color:transparent;caret-color:#fff;outline-offset:-2px}
+.editor textarea::selection{background:#4C79A866;color:transparent}
+.ln{display:block;min-height:20px;width:max-content;min-width:100%;margin:0 -14px;padding:0 14px}
+.ln.hl{background:#4A3A1C;box-shadow:inset 3px 0 #D69A3C} .ln.bad{background:#4B2A2A;box-shadow:inset 3px 0 #E08E80}
+.t-cmd{color:#8FC7FF} .t-env{color:#C9A0FF} .t-num{color:#7FD3A8} .t-com{color:var(--code-dim)} .t-opt{color:#E6B06A}
+.status{padding:8px 12px;border-top:1px solid var(--code-line);line-height:1.5;font-size:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.status span{flex:1 1 220px;overflow-wrap:anywhere}
+.status.warn{background:#2C2618;color:#F0D9AE}
+.foot{padding:6px 12px;border-top:1px solid var(--code-line);color:var(--code-dim);font-size:11.5px;line-height:1.5}
+.foot code{font-family:var(--mono);color:var(--code-fg)}
+.preview{flex:1 1 0;min-height:0;overflow:auto;padding:14px;display:flex;flex-direction:column;align-items:center;gap:10px}
+.preview img{background:#fff;padding:8px;max-width:100%;border-radius:3px;margin:auto}
+.preview p{margin:0;color:var(--code-dim);line-height:1.5}
+pre.log{margin:0;width:100%;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--mono);font-size:11.5px;line-height:1.55;background:#0006;padding:10px;border-radius:6px;color:#F0D9AE}
+
+dialog{border:1px solid var(--line-major);border-radius:10px;padding:18px 20px;width:min(1040px,94vw);max-height:92vh;background:var(--panel);color:var(--ink);box-shadow:0 12px 50px #0006}
+dialog::backdrop{background:#0B131C99}
+dialog h2{font-family:var(--serif);font-size:20px;font-weight:600;margin:0 0 6px}
+dialog p{line-height:1.55;margin:0 0 12px;max-width:75ch}
+.shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:14px}
+.shots figure{margin:0;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#fff;display:flex;flex-direction:column}
+.shots img{width:100%;height:260px;object-fit:contain;padding:8px}
+.shots figcaption{padding:6px 10px;background:var(--chrome);color:var(--ink);order:-1}
+dialog .actions{justify-content:flex-end;margin:0}
+
+@media (max-width:820px){
+  html,body{height:auto;min-height:100%} body{overflow:auto}
+  header{padding:8px 10px} .spacer{display:none}
+  main{flex-direction:column}
+  .stage{flex:none;height:56vh;min-height:320px}
+  .split{display:none}
+  aside{width:auto;border-top:1px solid var(--line)}
+  .inspector{max-height:none}
+  .work{flex:none;height:440px}
+  header #examples{max-width:128px} header .btn{padding:0 9px} header .btn.icon{padding:0}
+  .tool,.btn{min-height:38px} .tool{width:38px}
+  input[type=text],select,.inline input{font-size:16px;height:36px}
+  .grid{grid-template-columns:1fr 1fr;gap:9px 10px} .f{grid-template-columns:minmax(0,1fr)} .f .msg{grid-column:1}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Ti<b>k</b>Z Studio</h1>
+  <div class="toolbar" role="group" aria-label="Drawing tools" id="tools">
+    <button class="tool" data-tool="select" title="Select and move (V)" aria-label="Select and move"><svg class="i" viewBox="0 0 24 24"><path d="M5 3l6 15 2-6 6-2z"/></svg></button>
+    <button class="tool" data-tool="rectangle" title="Rectangle (R): drag, or click for a default size" aria-label="Rectangle"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1.5"/></svg></button>
+    <button class="tool" data-tool="circle" title="Circle (C)" aria-label="Circle"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/></svg></button>
+    <button class="tool" data-tool="ellipse" title="Ellipse (E)" aria-label="Ellipse"><svg class="i" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="6"/></svg></button>
+    <button class="tool" data-tool="text" title="Text (T)" aria-label="Text"><svg class="i" viewBox="0 0 24 24"><path d="M6 6h12M12 6v12M9.5 18h5"/></svg></button>
+    <button class="tool" data-tool="edge" title="Edge (G): drag from one node to another" aria-label="Edge"><svg class="i" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="6" r="2.4"/><path d="M8 16L16 8"/></svg></button>
+  </div>
+  <div class="group">
+    <button class="btn icon" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg class="i" viewBox="0 0 24 24"><path d="M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3"/></svg></button>
+    <button class="btn icon" id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg class="i" viewBox="0 0 24 24"><path d="M15 6l5 5-5 5M20 11H10a5 5 0 0 0 0 10h3"/></svg></button>
+    <button class="btn" id="snap" aria-pressed="true" title="Snap to the 5 mm grid. Hold Alt for 1 mm steps.">Snap 5 mm</button>
+  </div>
+  <div class="spacer"></div>
+  <div class="group">
+    <label class="sr" for="examples">Load an example</label>
+    <select class="btn" id="examples" style="width:auto">
+      <option value="">Examples…</option>
+      <option value="flow">Flowchart</option>
+      <option value="diagram">Commutative diagram</option>
+      <option value="cash">Cash-flow timeline</option>
+    </select>
+    <button class="btn" id="new">New</button>
+    <button class="btn" id="open" title="Open a scene saved as .json">Open</button>
+    <button class="btn" id="save" title="Save the scene as .json">Save</button>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+  </div>
+</header>
+<main>
+  <section class="stage" id="stage" aria-label="Drawing area">
+    <svg id="canvas" tabindex="0" role="application" aria-label="Canvas. Tab moves through nodes and edges, Enter selects, arrow keys move the selection."></svg>
+    <div class="empty" id="empty">
+      <h2>An empty sheet</h2>
+      <p>Pick a shape above and drag it onto the paper, load an example, or type TikZ in the code panel.</p>
+    </div>
+    <div class="readout" id="readout" hidden></div>
+    <div class="inline" id="inline" hidden><input type="text" aria-label="Label (TeX)" spellcheck="false"><div class="err" role="alert" hidden></div></div>
+    <div class="zoom" role="group" aria-label="Zoom">
+      <button id="zout" aria-label="Zoom out">−</button><button id="zreset" title="Zoom to 100 %"></button><button id="zin" aria-label="Zoom in">+</button><button id="fit" title="Fit the figure to the view (F)">Fit</button>
+    </div>
+    <div class="toast" id="toast" role="status" hidden></div>
+  </section>
+  <div class="split" id="split" role="separator" aria-orientation="vertical" aria-label="Width of the side panel" tabindex="0"></div>
+  <aside>
+    <section class="inspector" id="inspector" aria-label="Properties"></section>
+    <section class="work" aria-label="Code and preview">
+      <div class="bar">
+        <div role="tablist" aria-label="Code or preview" class="group">
+          <button class="tab" role="tab" id="tab-code" aria-controls="pane-code" aria-selected="true">Code</button>
+          <button class="tab" role="tab" id="tab-preview" aria-controls="pane-preview" aria-selected="false" tabindex="-1">Preview</button>
+        </div>
+        <div class="spacer"></div>
+        <button class="cbtn" id="copy">Copy</button>
+        <button class="cbtn" id="tex" title="Download a complete document that compiles as it is">Download .tex</button>
+      </div>
+      <div class="pane" id="pane-code" role="tabpanel" aria-labelledby="tab-code">
+        <div class="editor"><pre id="paint" aria-hidden="true"></pre><textarea id="code" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="TikZ code. Edits update the canvas."></textarea></div>
+        <div class="status warn" id="codemsg" role="status" hidden><span></span><button class="cbtn" id="import" hidden>Import</button><button class="cbtn" id="discard">Show canvas code</button></div>
+        <div class="status" id="importmsg" role="status" hidden><span></span><button class="cbtn" id="importstop"></button></div>
+      </div>
+      <div class="pane" id="pane-preview" role="tabpanel" aria-labelledby="tab-preview" hidden>
+        <div class="preview" id="preview" tabindex="0" aria-live="polite" aria-label="TeX preview"></div>
+      </div>
+      <div class="foot" id="foot"></div>
+    </section>
+  </aside>
+</main>
+<dialog id="review" aria-labelledby="review-title">
+  <h2 id="review-title">This import is only approximate</h2>
+  <p id="review-text"></p>
+  <div class="shots" id="review-shots"></div>
+  <div class="actions"><button class="btn" id="reject">Keep my canvas</button><button class="btn primary" id="accept">Use this result</button></div>
+</dialog>
+<datalist id="palette"></datalist>
+<script>
+"use strict";
+/* BEGIN CORE */
+/* Ports of tikzscene/model.py (validate), serialize.py (to_tikz) and parse.py
+   (from_tikz). Python is the reference; tests/test_js_core.py compares the two.
+
+   Known boundary, by design: JSON.parse turns 3.0 (and 1e1) into the number 3,
+   so JavaScript cannot tell it from 3. Python rejects a float coordinate, this
+   port accepts it -- and writes it back as the integer 3. */
+const VERSION = 1;
+const HEADER = "% TikZ Studio v1 -- needs \\usetikzlibrary{arrows.meta,shapes.geometric}";
+const BEGIN = "\\begin{tikzpicture}[>=Stealth]";
+const END = "\\end{tikzpicture}";
+const SHAPES = ["rectangle", "circle", "ellipse"];
+const WIDTHS = ["ultra thin", "very thin", "semithick", "thick", "very thick", "ultra thick"];
+const ARROWS = ["->", "<-", "<->"];
+const XY_MAX = 500, SIZE_MAX = 300, BEND_MAX = 90, LABEL_MAX = 400, LINE_MAX = 120, PAD_MAX = 40;
+const NAMED = new Map([["#000000", "black"], ["#FFFFFF", "white"]]);
+const NAMED_INV = new Map([["black", "#000000"], ["white", "#FFFFFF"]]);
+const NODE_KEYS = new Set(["id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill",
+  "textcolor", "width", "rounded", "label"]);
+const EDGE_KEYS = new Set(["from", "to", "arrow", "bend", "color", "width", "dashed", "label"]);
+const CURVE_LIMIT_PT = 1000, PT_PER_MM = 72.27 / 25.4;
+const CHAR_PT = 10.5, SEP_PT = 3.3333, LINE_PT = 12.0, EDGE_PT = 2.0;
+
+class SceneError extends Error {
+  constructor(problems) {
+    super(["invalid scene:"].concat(problems).join("\n  "));
+    this.name = "SceneError";
+    this.problems = problems;
+  }
+}
+class NotOurDialect extends Error {
+  constructor(message) { super(message); this.name = "NotOurDialect"; }
+}
+
+/* ---- Python semantics that JavaScript does differently ---- */
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const isObject = v => typeof v === "object" && v !== null && !Array.isArray(v);
+const isInt = v => typeof v === "number" && Number.isInteger(v);
+const codePoints = s => Array.from(s).length;            // len(str): not UTF-16 units
+// str.isspace(): has \x1c-\x1f and \x85, has no \ufeff -- unlike trim()
+const PY_WS = "\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+const PY_STRIP = new RegExp("^[" + PY_WS + "]+|[" + PY_WS + "]+$", "g");
+const strip = s => s.replace(PY_STRIP, "");
+// str.splitlines(): splits on more than \n
+const PY_LINES = /\r\n|[\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]/;
+const splitLines = s => s.split(PY_LINES);
+const quote = v => v === undefined ? "nothing" : typeof v === "string" ? "'" + v + "'" : JSON.stringify(v);
+// Python's \d, int() and Decimal() read every Unicode decimal digit (٣ is 3).
+// Such digits come in runs of ten, so the value follows from the run's start.
+const ND = /^\p{Nd}$/u;
+function asciiDigits(s) {
+  return s.replace(/\p{Nd}/gu, ch => {
+    const cp = ch.codePointAt(0);
+    if (cp < 58) return ch;
+    let start = cp;
+    while (ND.test(String.fromCodePoint(start - 1))) start--;
+    return String((cp - start) % 10);
+  });
+}
+
+/* ---- encodings ---- */
+function mmToCm(v) {
+  const a = Math.abs(v), q = Math.floor(a / 10), r = a % 10;
+  return (v < 0 ? "-" : "") + q + (r ? "." + r : "");
+}
+/* Exact, on the digits: no binary float decides whether 0.3 cm is 3 mm. */
+function cmToMm(s) {
+  const m = /^(-?)([0-9]{1,6})(?:\.([0-9])0*)?$/.exec(s);
+  if (!m) throw new RangeError(quote(s) + " is not a whole number of millimetres, written in cm");
+  const v = Number(m[2]) * 10 + Number(m[3] || 0);
+  return m[1] && v ? -v : v;                              // never -0
+}
+const colorName = hex6 => NAMED.get(hex6) || "c" + hex6.slice(1);
+function colorHex(name) {
+  if (NAMED_INV.has(name)) return NAMED_INV.get(name);
+  const m = /^c([0-9A-F]{6})$/.exec(name);
+  if (!m) throw new RangeError("not a TikZ Studio colour name: " + quote(name));
+  return "#" + m[1];
+}
+
+/* ---- label syntax ---- */
+function labelProblems(s) {
+  const probs = [];
+  let depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === "\\") {
+      if (i + 1 === s.length) return probs.concat("ends with a lone backslash");
+      i++;
+    } else if (c === "{") depth++;
+    else if (c === "}") {
+      if (--depth < 0) return probs.concat("'}' without a matching '{'");
+    } else if (c === "%" || c === "#" || c === "&") {
+      probs.push("unescaped '" + c + "' (write \\" + c + ")");
+    }
+  }
+  if (depth) probs.push("'{' without a matching '}'");
+  return probs;
+}
+
+/* ---- curved-edge reach ---- */
+/* Width of the longest line in capital Ws, without font sizes (label_chars in model.py) */
+function labelChars(label) {
+  const lines = label.replace(/\\(?:Large|LARGE|huge|Huge|large|normalsize|small|footnotesize|scriptsize|tiny|bfseries|itshape|sffamily|ttfamily|centering)(?![A-Za-z]) ?/g, "").split("\\\\");
+  const w = Math.max(...lines.map(ln => codePoints(ln.replace(/\\(?:[A-Za-z]+ ?|[^])/gu, m => codePoints(m) > 2 ? "WWW" : "W").replace(/[{}$]/g, ""))));
+  const box = /\\parbox\{([0-9]{1,3})mm\}/.exec(label);
+  return box ? Math.min(w, parseInt(box[1], 10) + 5) : w;
+}
+const BIG = { Large: 1.44, LARGE: 1.73, huge: 2.07, Huge: 2.49 };
+const labelBig = label => Math.max(1, ...[...label.matchAll(/\\(Large|LARGE|huge|Huge)(?![A-Za-z])/g)].map(m => BIG[m[1]]));
+function nodeExtentPt(n) {
+  const sep = 2 * (has(n, "pad") ? n.pad : SEP_PT);
+  let w = labelChars(n.label || "") * labelBig(n.label || "") * CHAR_PT + sep, h = LINE_PT + sep;
+  if (n.shape === "ellipse") { w *= Math.sqrt(2); h *= Math.sqrt(2); }
+  else if (n.shape === "circle") w = h = Math.hypot(w, h);
+  w = Math.max(w, (n.minw || 0) * PT_PER_MM);
+  h = Math.max(h, (n.minh || 0) * PT_PER_MM);
+  if (n.shape === "circle") w = h = Math.max(w, h);
+  return [w + EDGE_PT, h + EDGE_PT];
+}
+function curveGapPt(a, b) {
+  const [wa, ha] = nodeExtentPt(a), [wb, hb] = nodeExtentPt(b);
+  return [Math.abs(a.x - b.x) * PT_PER_MM + (wa + wb) / 2,
+          Math.abs(a.y - b.y) * PT_PER_MM + (ha + hb) / 2];
+}
+
+/* ---- validation ---- */
+function validate(scene) {
+  if (!isObject(scene) || Object.keys(scene).sort().join() !== "edges,nodes,version")
+    throw new SceneError(["scene must be an object with exactly: version, nodes, edges"]);
+  const p = [];
+  if (scene.version !== VERSION) p.push("version: must be " + VERSION);
+  if (!Array.isArray(scene.nodes) || !Array.isArray(scene.edges))
+    throw new SceneError(p.concat("nodes and edges must be arrays"));
+  const ids = new Set(), good = new Map();
+  scene.nodes.forEach((n, k) => checkNode(p, "nodes[" + k + "]", n, ids, good));
+  scene.edges.forEach((e, k) => checkEdge(p, "edges[" + k + "]", e, ids, good));
+  if (p.length) throw new SceneError(p);
+}
+function checkNode(p, w, n, ids, good) {
+  if (!checkFields(p, w, n, NODE_KEYS, ["id", "shape", "x", "y"])) return;
+  let ok = true;
+  if (!(typeof n.id === "string" && /^[a-z][a-z0-9]{0,15}$/.test(n.id))) {
+    p.push(w + ".id: " + quote(n.id) + " must match [a-z][a-z0-9]{0,15}");
+    ok = false;
+  } else if (ids.has(n.id)) {
+    p.push(w + ".id: duplicate " + quote(n.id));
+    ok = false;
+  } else ids.add(n.id);
+  const before = p.length;
+  if (!SHAPES.includes(n.shape)) p.push(w + ".shape: one of " + SHAPES.join(", "));
+  for (const f of ["x", "y"]) checkInt(p, w + "." + f, n[f], -XY_MAX, XY_MAX);
+  for (const f of ["minw", "minh"]) if (has(n, f)) checkInt(p, w + "." + f, n[f], 1, SIZE_MAX);
+  if (has(n, "pad")) checkInt(p, w + ".pad", n.pad, 0, PAD_MAX);
+  for (const f of ["draw", "fill"]) if (has(n, f)) checkColour(p, w + "." + f, n[f]);
+  if (has(n, "textcolor")) checkColour(p, w + ".textcolor", n.textcolor, "#000000");
+  if (has(n, "width")) {
+    if (!WIDTHS.includes(n.width)) p.push(w + ".width: one of " + WIDTHS.join(", "));
+    if (!has(n, "draw")) p.push(w + ".width: needs 'draw' -- no border, nothing to thicken");
+  }
+  if (has(n, "rounded")) {
+    if (n.rounded !== true) p.push(w + ".rounded: store true or omit the field");
+    if (n.shape !== "rectangle") p.push(w + ".rounded: rectangles only");
+  }
+  if (has(n, "label")) checkLabel(p, w + ".label", n.label);
+  if (ok && p.length === before) good.set(n.id, n);
+}
+function checkEdge(p, w, e, ids, good) {
+  if (!checkFields(p, w, e, EDGE_KEYS, ["from", "to"])) return;
+  let endsOk = true;
+  for (const f of ["from", "to"]) {
+    if (!(typeof e[f] === "string" && ids.has(e[f]))) {
+      p.push(w + "." + f + ": " + quote(e[f]) + " is not a node id");
+      endsOk = false;
+    } else if (!good.has(e[f])) endsOk = false;
+  }
+  if (e.from === e.to) {
+    p.push(w + ": self-loops are not supported in v1");
+    endsOk = false;
+  }
+  if (has(e, "arrow") && !ARROWS.includes(e.arrow))
+    p.push(w + ".arrow: one of " + ARROWS.join(", ") + " (omit for a plain line)");
+  if (has(e, "bend")) {
+    if (!(isInt(e.bend) && Math.abs(e.bend) >= 1 && Math.abs(e.bend) <= BEND_MAX)) {
+      p.push(w + ".bend: non-zero integer in [-" + BEND_MAX + ", " + BEND_MAX + "] (omit for a straight edge)");
+    } else if (endsOk) {
+      const gap = Math.max(...curveGapPt(good.get(e.from), good.get(e.to)));
+      if (gap > CURVE_LIMIT_PT)
+        p.push(w + ".bend: the curve may span " + gap.toFixed(0) + "pt on one axis; TikZ overflows"
+          + " near 1024pt -- move the nodes closer or make the edge straight");
+    }
+  }
+  if (has(e, "color")) checkColour(p, w + ".color", e.color, "#000000");
+  if (has(e, "width") && !WIDTHS.includes(e.width)) p.push(w + ".width: one of " + WIDTHS.join(", "));
+  if (has(e, "dashed") && e.dashed !== true) p.push(w + ".dashed: store true or omit the field");
+  if (has(e, "label")) checkLabel(p, w + ".label", e.label);
+}
+function checkFields(p, w, obj, allowed, required) {
+  if (!isObject(obj)) { p.push(w + ": must be an object"); return false; }
+  const extra = Object.keys(obj).filter(k => !allowed.has(k)).sort();
+  if (extra.length) p.push(w + ": unknown field(s) " + extra.join(", "));
+  const missing = required.filter(f => !has(obj, f));
+  if (missing.length) { p.push(w + ": missing " + missing.join(", ")); return false; }
+  return true;
+}
+function checkInt(p, w, v, lo, hi) {
+  if (!isInt(v)) p.push(w + ": must be a JSON integer, got " + quote(v));
+  else if (v < lo || v > hi) p.push(w + ": " + v + " is outside [" + lo + ", " + hi + "]");
+}
+function checkColour(p, w, v, dflt) {
+  if (!(typeof v === "string" && /^#[0-9A-F]{6}$/.test(v)))
+    p.push(w + ": " + quote(v) + " must be '#RRGGBB' in upper case");
+  else if (v === dflt) p.push(w + ": " + v + " is the TikZ default -- omit the field");
+}
+function checkLabel(p, w, v) {
+  if (typeof v !== "string" || !v) {
+    p.push(w + ": must be a non-empty string (omit the field for none)");
+    return;
+  }
+  if (codePoints(v) > LABEL_MAX) p.push(w + ": longer than " + LABEL_MAX + " characters");
+  else if (labelChars(v) > LINE_MAX) p.push(w + ": a line has more than " + LINE_MAX + " characters; break it with \\\\ inside a tabular");
+  if (/[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]/u.test(v))   // u: only lone surrogates match
+    p.push(w + ": no line breaks, tabs or control characters");
+  for (const q of labelProblems(v)) p.push(w + ": " + q);
+}
+
+/* ---- E: Scene -> TikZ ---- */
+function toTikz(scene) {
+  validate(scene);
+  const used = new Set();
+  for (const n of scene.nodes) for (const f of ["draw", "fill", "textcolor"]) if (has(n, f)) used.add(n[f]);
+  for (const e of scene.edges) if (has(e, "color")) used.add(e.color);
+  const custom = [...used].filter(c => !NAMED.has(c)).sort();
+  return [HEADER, BEGIN,
+    ...custom.map(c => "  \\definecolor{" + colorName(c) + "}{HTML}{" + c.slice(1) + "}"),
+    ...scene.nodes.map(n => "  " + nodeTikz(n)),
+    ...scene.edges.map(e => "  " + edgeTikz(e)),
+    END].join("\n") + "\n";
+}
+const bracket = opts => opts.length ? "[" + opts.join(", ") + "]" : "";
+function nodeTikz(n) {
+  const o = [];
+  if (n.shape !== "rectangle") o.push(n.shape);
+  if (has(n, "draw")) o.push(n.draw === "#000000" ? "draw" : "draw=" + colorName(n.draw));
+  if (has(n, "fill")) o.push("fill=" + colorName(n.fill));
+  if (has(n, "textcolor")) o.push("text=" + colorName(n.textcolor));
+  if (has(n, "width")) o.push(n.width);
+  if (n.rounded) o.push("rounded corners");
+  if (has(n, "minw") && n.minw === n.minh) o.push("minimum size=" + mmToCm(n.minw) + "cm");
+  else {
+    if (has(n, "minw")) o.push("minimum width=" + mmToCm(n.minw) + "cm");
+    if (has(n, "minh")) o.push("minimum height=" + mmToCm(n.minh) + "cm");
+  }
+  if (has(n, "pad")) o.push("inner sep=" + n.pad + "pt");
+  return "\\node" + bracket(o) + " (" + n.id + ") at (" + mmToCm(n.x) + "," + mmToCm(n.y) + ") {"
+    + (n.label || "") + "};";
+}
+function edgeTikz(e) {
+  const o = [];
+  if (has(e, "arrow")) o.push(e.arrow);
+  if (has(e, "color")) o.push("draw=" + colorName(e.color));
+  if (has(e, "width")) o.push(e.width);
+  if (e.dashed) o.push("dashed");
+  const conn = !has(e, "bend") ? "--" : e.bend > 0 ? "to[bend left=" + e.bend + "]" : "to[bend right=" + -e.bend + "]";
+  const label = has(e, "label") ? " node[midway, auto] {" + e.label + "}" : "";
+  return "\\draw" + bracket(o) + " (" + e.from + ") " + conn + label + " (" + e.to + ");";
+}
+function wrapDocument(tikz) {
+  return "\\documentclass[tikz,border=4pt]{standalone}\n\\usetikzlibrary{arrows.meta,shapes.geometric}\n"
+    + "\\begin{document}\n" + tikz + "\\end{document}\n";
+}
+
+/* ---- D: TikZ -> Scene, our own dialect only ---- */
+const COLOUR_RE = /^\\definecolor\{c([0-9A-F]{6})\}\{HTML\}\{([0-9A-F]{6})\}$/;
+const NODE_RE = /^\\node(?:\[([^\]]*)\])? \(([a-z][a-z0-9]*)\) at \((-?\p{Nd}+(?:\.\p{Nd}+)?),(-?\p{Nd}+(?:\.\p{Nd}+)?)\) (?=\{)/u;
+const DRAW_RE = /^\\draw(?:\[([^\]]*)\])? \(([a-z][a-z0-9]*)\) (?:--|to\[bend (left|right)=(\p{Nd}+)\])/u;
+const TARGET_RE = /^ \(([a-z][a-z0-9]*)\);$/;
+const EDGE_LABEL = " node[midway, auto] ";
+
+function fromTikz(src) {
+  const lines = splitLines(src).map((s, k) => ({ s: strip(s), no: k + 1 }))
+    .filter(l => l.s && !l.s.startsWith("%"));
+  const [open, close] = wrapDocument("\n").split("\n\n").map(part => part.trim().split("\n"));
+  if (open.every((l, k) => lines[k] && lines[k].s === l) && lines[lines.length - 1].s === close[0])
+    lines.splice(0, lines.length, ...lines.slice(open.length, -1));       // the .tex file we write ourselves
+  if (lines.length < 2 || lines[0].s !== BEGIN || lines[lines.length - 1].s !== END)
+    throw new NotOurDialect("expected exactly one TikZ Studio tikzpicture");
+  const defined = new Set(), nodes = [], edges = [];
+  let stage = 0;
+  for (const { s, no } of lines.slice(1, -1)) {
+    try {
+      if (s.startsWith("\\definecolor")) {
+        inOrder(stage === 0, s);
+        defined.add(parseColourDef(s));
+      } else if (s.startsWith("\\node")) {
+        inOrder(stage <= 1, s);
+        stage = 1;
+        nodes.push(parseNode(s, defined));
+      } else if (s.startsWith("\\draw")) {
+        stage = 2;
+        edges.push(parseEdge(s, defined));
+      } else throw new NotOurDialect("unexpected line: " + s);
+    } catch (err) {
+      err.line = no;                                     // extra to Python: for the editor
+      throw err;
+    }
+  }
+  const scene = { version: VERSION, nodes, edges };
+  validate(scene);
+  return scene;
+}
+function inOrder(ok, s) {
+  if (!ok) throw new NotOurDialect("out of order (colours, then nodes, then edges): " + s);
+}
+function parseColourDef(s) {
+  const m = COLOUR_RE.exec(s);
+  if (!m || m[1] !== m[2]) throw new NotOurDialect("unexpected colour definition: " + s);
+  return "c" + m[1];
+}
+function parseColour(name, defined) {
+  let h;
+  try { h = colorHex(name); } catch (err) { throw new NotOurDialect(err.message); }
+  if (!NAMED_INV.has(name) && !defined.has(name))
+    throw new NotOurDialect("colour " + quote(name) + " is used but never defined");
+  return h;
+}
+function parseMm(s) {
+  try { return cmToMm(s); } catch (err) { throw new NotOurDialect(err.message); }
+}
+function parseLength(v) {
+  if (!v.endsWith("cm")) throw new NotOurDialect("expected a length in cm: " + quote(v));
+  return parseMm(v.slice(0, -2));
+}
+const splitOptions = opts => opts === undefined ? [] : opts.split(",").map(strip);
+function parseGroup(s, i) {
+  if (s[i] !== "{") throw new NotOurDialect("expected '{'");
+  let depth = 0;
+  for (let j = i; j < s.length; j++) {
+    const c = s[j];
+    if (c === "\\") j++;
+    else if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) return [s.slice(i + 1, j), j + 1];
+  }
+  throw new NotOurDialect("unterminated '{'");
+}
+function parseNode(s, defined) {
+  const m = NODE_RE.exec(s);
+  if (!m) throw new NotOurDialect("not a TikZ Studio node: " + s);
+  const n = { id: m[2], shape: "rectangle", x: parseMm(m[3]), y: parseMm(m[4]) };
+  for (const o of splitOptions(m[1])) {
+    if (o === "circle" || o === "ellipse") n.shape = o;
+    else if (o === "draw") n.draw = "#000000";
+    else if (o.startsWith("draw=")) n.draw = parseColour(o.slice(5), defined);
+    else if (o.startsWith("fill=")) n.fill = parseColour(o.slice(5), defined);
+    else if (o.startsWith("text=")) n.textcolor = parseColour(o.slice(5), defined);
+    else if (WIDTHS.includes(o)) n.width = o;
+    else if (o === "rounded corners") n.rounded = true;
+    else if (o.startsWith("minimum size=")) n.minw = n.minh = parseLength(o.slice(13));
+    else if (o.startsWith("minimum width=")) n.minw = parseLength(o.slice(14));
+    else if (o.startsWith("minimum height=")) n.minh = parseLength(o.slice(15));
+    else if (/^inner sep=[0-9]{1,2}pt$/.test(o)) n.pad = parseInt(o.slice(10), 10);
+    else throw new NotOurDialect("unknown node option " + quote(o));
+  }
+  const [label, j] = parseGroup(s, m[0].length);
+  if (s.slice(j) !== ";") throw new NotOurDialect("trailing text after node: " + quote(s.slice(j)));
+  if (label) n.label = label;
+  return n;
+}
+function parseEdge(s, defined) {
+  const m = DRAW_RE.exec(s);
+  if (!m) throw new NotOurDialect("not a TikZ Studio edge: " + s);
+  let rest = s.slice(m[0].length), label, j;
+  if (rest.startsWith(EDGE_LABEL)) {
+    [label, j] = parseGroup(rest, EDGE_LABEL.length);
+    if (!label) throw new NotOurDialect("empty edge label");
+    rest = rest.slice(j);
+  }
+  const t = TARGET_RE.exec(rest);
+  if (!t) throw new NotOurDialect("unexpected edge ending: " + quote(rest));
+  const e = { from: m[2], to: t[1] };
+  if (m[4] !== undefined) {
+    const deg = Number(asciiDigits(m[4]));
+    e.bend = m[3] === "left" || deg === 0 ? deg : -deg;
+  }
+  for (const o of splitOptions(m[1])) {
+    if (ARROWS.includes(o)) e.arrow = o;
+    else if (o.startsWith("draw=")) e.color = parseColour(o.slice(5), defined);
+    else if (WIDTHS.includes(o)) e.width = o;
+    else if (o === "dashed") e.dashed = true;
+    else throw new NotOurDialect("unknown edge option " + quote(o));
+  }
+  if (label !== undefined) e.label = label;
+  return e;
+}
+/* END CORE */
+
+/* ===================== TeX metrics (Computer Modern) =====================
+   Widths, heights, depths and italic corrections from the .tfm files, in
+   1/1000 em: "a500/431" = char, width/height[/depth/italic]. A node's size
+   depends on its label, so the canvas needs TeX's numbers, not the browser's.
+   r roman, b bold, i italic, m math italic, s symbols, *7 the 7pt sizes;
+   k*: kerning pairs. */
+const TFM = {
+  r: "!278/694 #833/694/194/0 $500/750/56/0 %833/750/56/0 &778/694 ’278/694 (389/750/250/0 )389/750/250/0 *500/750 +778/583/83/0 ,278/106/194/0 -333/431 .278/106 /500/750/250/0 0500/644 1500/644 2500/644 3500/644 4500/644 5500/644 6500/644 7500/644 8500/644 9500/644 :278/431 ;278/431/194/0 =778/367/-133/0 ?472/694 @778/694 A750/683 B708/683 C722/683 D764/683 E681/683 F653/683 G785/683 H750/683 I361/683 J514/683 K778/683 L625/683 M917/683 N750/683 O778/683 P681/683 Q778/683/194/0 R736/683 S556/683 T722/683 U750/683 V750/683/0/14 W1028/683/0/14 X750/683 Y750/683/0/25 Z611/683 [278/750/250/0 ]278/750/250/0 a500/431 b556/694 c444/431 d556/694 e444/431 f306/694/0/78 g500/431/194/14 h556/694 i278/668 j306/668/194/0 k528/694 l278/694 m833/431 n556/431 o500/431 p556/431/194/0 q528/431/194/0 r392/431 s394/431 t389/615 u556/431 v528/431/0/14 w722/431/0/14 x528/431 y528/431/194/14 z444/431 ﬁ556/694 ﬀ583/694/0/78 ﬂ556/694 ﬃ833/694 ﬄ833/694 ‘278/694 “500/694 ”500/694 –500/431/0/28 —1000/431/0/28 ß500/694 æ722/431 ø500/528/97/0 ı278/431 Γ625/683 Δ833/683 Θ778/683 Λ694/683 Ξ667/683 Π750/683 Σ722/683 Υ778/683 Φ722/683 Ψ778/683 Ω722/683",
+  kr: "ﬀ!78 ﬀ’78 ﬀ)78 ﬀ?78 ﬀ]78 ’!111 ’?111 AC-28 AG-28 AO-28 AQ-28 AT-83 AU-28 AV-111 AW-111 AY-83 At-28 DA-28 DV-28 DW-28 DX-28 DY-28 FA-111 FC-28 FG-28 FO-28 FQ-28 Fa-83 Fe-83 Fo-83 Fr-83 Fu-83 II28 KC-28 KG-28 KO-28 KQ-28 LT-83 LV-111 LW-111 LY-83 OA-28 OV-28 OW-28 OX-28 OY-28 P,-83 P.-83 PA-83 Pa-28 Pe-28 Po-28 RC-28 RG-28 RO-28 RQ-28 RT-83 RU-28 RV-111 RW-111 RY-83 Rt-28 TA-83 Ta-83 Te-83 To-83 Tr-83 Tu-83 Ty-28 VA-111 VC-28 VG-28 VO-28 VQ-28 Va-83 Ve-83 Vo-83 Vr-83 Vu-83 WA-111 WC-28 WG-28 WO-28 WQ-28 Wa-83 We-83 Wo-83 Wr-83 Wu-83 XC-28 XG-28 XO-28 XQ-28 YA-83 Ya-83 Ye-83 Yo-83 Yr-83 Yu-83 aj56 av-28 aw-28 ay-28 bc28 bd28 be28 bj56 bo28 bq28 bv-28 bw-28 bx-28 by-28 ch-28 ck-28 f!78 f’78 f)78 f?78 f]78 gj28 hb-28 ht-28 hu-28 hv-28 hw-28 hy-28 ka-28 kc-28 ke-28 ko-28 mb-28 mt-28 mu-28 mv-28 mw-28 my-28 nb-28 nt-28 nu-28 nv-28 nw-28 ny-28 oc28 od28 oe28 oj56 oo28 oq28 ov-28 ow-28 ox-28 oy-28 pc28 pd28 pe28 pj56 po28 pq28 pv-28 pw-28 px-28 py-28 tw-28 ty-28 uw-28 va-28 vc-28 ve-28 vo-28 wa-28 wc-28 we-28 wo-28 y,-83 y.-83 ya-28 ye-28 yo-28",
+  b: "!350/694 #958/694/194/0 $575/750/56/0 %958/750/56/0 &894/694 ’319/694 (447/750/250/0 )447/750/250/0 *575/750 +894/633/133/0 ,319/156/194/0 -383/444 .319/156 /575/750/250/0 0575/644 1575/644 2575/644 3575/644 4575/644 5575/644 6575/644 7575/644 8575/644 9575/644 :319/444 ;319/444/194/0 =894/391/-109/0 ?543/694 @894/694 A869/686 B818/686 C831/686 D882/686 E756/686 F724/686 G904/686 H900/686 I436/686 J594/686 K901/686 L692/686 M1092/686 N900/686 O864/686 P786/686 Q864/686/194/0 R862/686 S639/686 T800/686 U885/686 V869/686/0/16 W1189/686/0/16 X869/686 Y869/686/0/29 Z703/686 [319/750/250/0 ]319/750/250/0 a559/444 b639/694 c511/444 d639/694 e527/444 f351/694/0/109 g575/444/194/16 h639/694 i319/694 j351/694/194/0 k607/694 l319/694 m958/444 n639/444 o575/444 p639/444/194/0 q607/444/194/0 r474/444 s454/444 t447/635 u639/444 v607/444/0/16 w831/444/0/16 x607/444 y607/444/194/16 z511/444 ﬁ639/694 ﬀ671/694/0/109 ﬂ639/694 ﬃ958/694 ﬄ958/694 ‘319/694 “603/694 ”603/694 –575/444/0/32 —1150/444/0/32 ß597/694 æ831/444 ø575/542/97/0 ı319/444 Γ692/686 Δ958/686 Θ894/686 Λ806/686 Ξ767/686 Π900/686 Σ831/686 Υ894/686 Φ831/686 Ψ894/686 Ω831/686",
+  kb: "ﬀ!109 ﬀ’109 ﬀ)109 ﬀ?109 ﬀ]109 ’!128 ’?128 AC-32 AG-32 AO-32 AQ-32 AT-96 AU-32 AV-128 AW-128 AY-96 At-32 DA-32 DV-32 DW-32 DX-32 DY-32 FA-128 FC-32 FG-32 FO-32 FQ-32 Fa-96 Fe-96 Fo-96 Fr-96 Fu-96 II32 KC-32 KG-32 KO-32 KQ-32 LT-96 LV-128 LW-128 LY-96 OA-32 OV-32 OW-32 OX-32 OY-32 P,-96 P.-96 PA-96 Pa-32 Pe-32 Po-32 RC-32 RG-32 RO-32 RQ-32 RT-96 RU-32 RV-128 RW-128 RY-96 Rt-32 TA-96 Ta-96 Te-96 To-96 Tr-96 Tu-96 Ty-32 VA-128 VC-32 VG-32 VO-32 VQ-32 Va-96 Ve-96 Vo-96 Vr-96 Vu-96 WA-128 WC-32 WG-32 WO-32 WQ-32 Wa-96 We-96 Wo-96 Wr-96 Wu-96 XC-32 XG-32 XO-32 XQ-32 YA-96 Ya-96 Ye-96 Yo-96 Yr-96 Yu-96 aj64 av-32 aw-32 ay-32 bc32 bd32 be32 bj64 bo32 bq32 bv-32 bw-32 bx-32 by-32 ch-32 ck-32 f!109 f’109 f)109 f?109 f]109 gj32 hb-32 ht-32 hu-32 hv-32 hw-32 hy-32 ka-32 kc-32 ke-32 ko-32 mb-32 mt-32 mu-32 mv-32 mw-32 my-32 nb-32 nt-32 nu-32 nv-32 nw-32 ny-32 oc32 od32 oe32 oj64 oo32 oq32 ov-32 ow-32 ox-32 oy-32 pc32 pd32 pe32 pj64 po32 pq32 pv-32 pw-32 px-32 py-32 tw-32 ty-32 uw-32 va-32 vc-32 ve-32 vo-32 wa-32 wc-32 we-32 wo-32 y,-96 y.-96 ya-32 ye-32 yo-32",
+  i: "!307/694/0/124 #818/694/194/66 $769/694 %818/750/56/136 &767/694/0/97 ’307/694/0/124 (409/750/250/162 )409/750/250/37 *511/750/0/149 +767/562/57/37 ,307/106/194/0 -358/431/0/28 .307/106 /511/750/250/162 0511/644/0/136 1511/644/0/136 2511/644/0/136 3511/644/0/136 4511/644/194/136 5511/644/0/136 6511/644/0/136 7511/644/194/136 8511/644/0/136 9511/644/0/136 :307/431/0/58 ;307/431/194/58 =767/367/-133/66 ?511/694/0/122 @767/694/0/96 A743/683 B704/683/0/103 C716/683/0/145 D755/683/0/94 E678/683/0/120 F653/683/0/133 G774/683/0/87 H743/683/0/164 I386/683/0/158 J525/683/0/140 K769/683/0/145 L627/683 M897/683/0/164 N743/683/0/164 O767/683/0/94 P678/683/0/103 Q767/683/194/94 R729/683/0/39 S562/683/0/120 T716/683/0/133 U743/683/0/164 V743/683/0/184 W999/683/0/184 X743/683/0/158 Y743/683/0/194 Z613/683/0/145 [307/750/250/188 ]307/750/250/105 a511/431/0/77 b460/694/0/63 c460/431/0/57 d511/694/0/103 e460/431/0/75 f307/694/194/212 g460/431/194/88 h511/694/0/77 i307/655/0/102 j307/655/194/145 k460/694/0/108 l256/694/0/103 m818/431/0/77 n562/431/0/77 o511/431/0/63 p511/431/194/63 q460/431/194/88 r422/431/0/108 s409/431/0/82 t332/615/0/95 u537/431/0/77 v460/431/0/108 w664/431/0/108 x464/431/0/120 y486/431/194/88 z409/431/0/123 ﬁ562/694/194/103 ﬀ613/694/194/212 ﬂ588/694/194/103 ﬃ882/694/194/103 ﬄ894/694/194/103 ‘307/694/0/124 “514/694/0/168 ”514/694/0/70 –511/431/0/92 —1022/431/0/92 ß537/694/194/105 æ716/431/0/75 ø511/528/97/92 ı307/431/0/77 Γ627/683/0/133 Δ818/683 Θ767/683/0/94 Λ692/683 Ξ664/683/0/153 Π743/683/0/164 Σ716/683/0/120 Υ767/683/0/111 Φ716/683/0/60 Ψ767/683/0/111 Ω716/683/0/103",
+  ki: "ﬀ!104 ﬀ’104 ﬀ)104 ﬀ?104 ﬀ]104 ’!102 ’?102 AC-26 AG-26 AO-26 AQ-26 AT-77 AU-26 AV-102 AW-102 AY-77 Aa-51 Ab-26 Ac-51 Ad-51 Ae-51 Ag-51 Ah-26 Ai-26 Ak-26 Al-26 Am-26 An-26 Ao-51 Aq-51 Ar-26 At-26 Au-26 Av-26 Aw-26 DA-26 DV-26 DW-26 DX-26 DY-26 FA-102 FC-26 FG-26 FO-26 FQ-26 Fa-77 Fe-77 Fo-77 Fr-77 Fu-77 KC-26 KG-26 KO-26 KQ-26 LT-77 LV-102 LW-102 LY-77 La-51 Lc-51 Ld-51 Le-51 Lg-51 Lo-51 Lq-51 OA-26 OV-26 OW-26 OX-26 OY-26 PA-77 RC-26 RG-26 RO-26 RQ-26 RT-77 RU-26 RV-102 RW-102 RY-77 Ra-51 Rb-26 Rc-51 Rd-51 Re-51 Rg-51 Rh-26 Ri-26 Rk-26 Rl-26 Rm-26 Rn-26 Ro-51 Rq-51 Rr-26 Rt-26 Ru-26 Rv-26 Rw-26 TA-77 Ta-77 Te-77 To-77 Tr-77 Tu-77 Ty-77 VA-102 VC-26 VG-26 VO-26 VQ-26 Va-77 Ve-77 Vo-77 Vr-77 Vu-77 WA-77 XC-26 XG-26 XO-26 XQ-26 YA-77 Ya-77 Ye-77 Yo-77 Yr-77 Yu-77 ba-51 bc-51 bd-51 be-51 bg-51 bo-51 bq-51 ca-51 cc-51 cd-51 ce-51 cg-51 co-51 cq-51 dl51 ea-51 ec-51 ed-51 ee-51 eg-51 eo-51 eq-51 f!104 f’104 f)104 f?104 f]104 ll51 n’-102 oa-51 oc-51 od-51 oe-51 og-51 oo-51 oq-51 pa-51 pc-51 pd-51 pe-51 pg-51 po-51 pq-51 ra-51 rc-51 rd-51 re-51 rg-51 ro-51 rq-51 wl51",
+  m: "Γ615/683/0/139 Δ833/683 Θ763/683/0/28 Λ694/683 Ξ742/683/0/76 Π831/683/0/81 Σ780/683/0/58 Υ583/683/0/139 Φ667/683 Ψ612/683/0/110 Ω772/683/0/50 α640/431/0/4 β566/694/194/53 γ518/431/194/56 δ444/694/0/38 ϵ406/431 ζ438/694/194/74 η497/431/194/36 θ469/694/0/28 ι354/431 κ576/431 λ583/694 μ603/431/194/0 ν494/431/0/64 ξ438/694/194/46 π570/431/0/36 ρ517/431/194/0 σ571/431/0/36 τ437/431/0/113 υ540/431/0/36 ϕ596/694/194/0 χ626/431/194/0 ψ651/694/194/36 ω622/431/0/36 ε466/431 ϑ591/694 ϖ828/431/0/28 ϱ517/431/194/0 ς363/431/97/80 φ654/431/194/0 .278/106 ,278/106/194/0 <778/539/39/0 /500/750/250/0 >778/539/39/0 ⋆500/465/-35/0 ∂531/694/0/56 ℓ417/694 A750/683 B759/683/0/50 C715/683/0/72 D828/683/0/28 E738/683/0/58 F643/683/0/139 G786/683 H831/683/0/81 I440/683/0/78 J555/683/0/96 K849/683/0/72 L681/683 M970/683/0/109 N803/683/0/109 O763/683/0/28 P642/683/0/139 Q791/683/194/0 R759/683/0/8 S613/683/0/58 T584/683/0/139 U683/683/0/109 V583/683/0/222 W944/683/0/139 X828/683/0/78 Y581/683/0/222 Z683/683/0/72 a529/431 b429/694 c433/431 d520/694 e466/431 f490/694/194/108 g477/431/194/36 h576/694 i345/660 j412/660/194/57 k521/694/0/31 l298/694/0/20 m878/431 n600/431 o485/431 p503/431/194/0 q446/431/194/36 r451/431/0/28 s469/431 t361/615 u572/431 v485/431/0/36 w716/431/0/27 x572/431 y490/431/194/36 z465/431/0/44",
+  s: "−778/583/83/0 ⋅278/444/-56/0 ×778/583/83/0 ∗500/465/-35/0 ÷778/583/83/0 ±778/583/83/0 ∓778/583/83/0 ⊕778/583/83/0 ⊖778/583/83/0 ⊗778/583/83/0 ∘500/444/-56/0 ∙500/444/-56/0 ≡778/464/-36/0 ⊆778/636/136/0 ⊇778/636/136/0 ≤778/636/136/0 ≥778/636/136/0 ∼778/367/-133/0 ≈778/483/-17/0 ⊂778/539/39/0 ⊃778/539/39/0 ≪1000/539/39/0 ≫1000/539/39/0 ≺778/539/39/0 ≻778/539/39/0 ←1000/367/-133/0 →1000/367/-133/0 ↑500/694/194/0 ↓500/694/194/0 ↔1000/367/-133/0 ↗1000/694/194/0 ↘1000/694/194/0 ≃778/464/-36/0 ⇐1000/367/-133/0 ⇒1000/367/-133/0 ⇔1000/367/-133/0 ∝778/431 ′275/556 ∞1000/431 ∈667/539/39/0 ∀556/694 ∃556/694 ¬667/431 ∅500/750/56/0 ⊤778/694 ⊥778/694 ∪667/556 ∩667/556 ∧667/556 ∨667/556 ⌊444/750/250/0 ⌋444/750/250/0 ⌈444/750/250/0 ⌉444/750/250/0 {500/750/250/0 }500/750/250/0 ⟨389/750/250/0 ⟩389/750/250/0 ∣278/750/250/0 ∥500/750/250/0 ∖500/750/250/0 ∇833/683 †444/694/194/0",
+  r7: "!323/694 #938/694/194/0 $569/750/56/0 %938/750/56/0 &877/694 ’323/694 (446/750/250/0 )446/750/250/0 *569/750 +877/619/119/0 ,323/115/194/0 -385/431 .323/115 /569/750/250/0 0569/644 1569/644 2569/644 3569/644 4569/644 5569/644 6569/644 7569/644 8569/644 9569/644 :323/431 ;323/431/194/0 =877/384/-116/0 ?539/694 @877/694 A843/683 B799/683 C815/683 D860/683 E768/683 F737/683 G884/683 H843/683 I413/683 J583/683 K874/683 L706/683 M1028/683 N843/683 O877/683 P768/683 Q877/683/194/0 R829/683 S631/683 T815/683 U843/683 V843/683/0/15 W1151/683/0/15 X843/683 Y843/683/0/28 Z692/683 [323/750/250/0 ]323/750/250/0 a569/431 b631/694 c508/431 d631/694 e508/431 f354/694/0/80 g569/431/194/15 h631/694 i323/673 j354/673/194/0 k600/694 l323/694 m938/431 n631/431 o569/431 p631/431/194/0 q600/431/194/0 r446/431 s453/431 t446/615 u631/431 v600/431/0/15 w815/431/0/15 x600/431 y600/431/194/15 z508/431 ﬁ647/694 ﬀ678/694/0/80 ﬂ647/694 ﬃ970/694 ﬄ970/694 ‘323/694 “569/694 ”569/694 –569/431/0/31 —1139/431/0/31 ß569/694 æ815/431 ø569/528/97/0 ı323/431 Γ706/683 Δ938/683 Θ877/683 Λ782/683 Ξ754/683 Π843/683 Σ815/683 Υ877/683 Φ815/683 Ψ877/683 Ω815/683",
+  m7: "Γ694/683/0/154 Δ954/683 Θ869/683/0/31 Λ798/683 Ξ844/683/0/75 Π936/683/0/76 Σ886/683/0/55 Υ678/683/0/154 Φ770/683 Ψ717/683/0/114 Ω880/683/0/49 α743/431 β648/694/194/51 γ600/431/194/62 δ519/694/0/36 ϵ476/431 ζ520/694/194/65 η589/431/194/36 θ544/694/0/31 ι423/431 κ669/431 λ678/694 μ695/431/194/0 ν573/431/0/67 ξ520/694/194/34 π668/431/0/36 ρ593/431/194/0 σ662/431/0/36 τ527/431/0/116 υ633/431/0/36 ϕ687/694/194/0 χ714/431/194/0 ψ756/694/194/36 ω720/431/0/36 ε540/431 ϑ690/694 ϖ950/431/0/31 ϱ593/431/194/0 ς439/431/97/77 φ751/431/194/0 .339/115 ,339/115/194/0 <893/576/76/0 /585/750/250/0 >893/576/76/0 ⋆585/465/-35/0 ∂610/694/0/62 ℓ478/694 A859/683 B863/683/0/49 C819/683/0/70 D934/683/0/31 E839/683/0/55 F725/683/0/154 G889/683 H936/683/0/76 I506/683/0/78 J632/683/0/94 K960/683/0/70 L784/683 M1089/683/0/107 N905/683/0/107 O869/683/0/31 P727/683/0/154 Q900/683/194/0 R861/683/0/5 S701/683/0/55 T675/683/0/154 U778/683/0/107 V675/683/0/246 W1074/683/0/154 X937/683/0/78 Y672/683/0/246 Z778/683/0/70 a620/431 b502/694 c511/431 d595/694 e542/431 f557/694/194/112 g557/431/194/36 h669/694 i404/662 j473/662/194/58 k607/694/0/24 l361/694/0/6 m1014/431 n706/431 o564/431 p589/431/194/0 q524/431/194/36 r530/431/0/31 s539/431 t432/615 u675/431 v571/431/0/36 w826/431/0/27 x648/431 y579/431/194/36 z546/431/0/41",
+  s7: "−893/619/119/0 ⋅339/465/-35/0 ×893/619/119/0 ∗585/465/-35/0 ÷893/619/119/0 ±893/619/119/0 ∓893/619/119/0 ⊕893/619/119/0 ⊖893/619/119/0 ⊗893/619/119/0 ∘585/465/-35/0 ∙585/465/-35/0 ≡893/494/-6/0 ⊆893/685/185/0 ⊇893/685/185/0 ≤893/685/185/0 ≥893/685/185/0 ∼893/384/-116/0 ≈893/516/16/0 ⊂893/576/76/0 ⊃893/576/76/0 ≪1139/576/76/0 ≫1139/576/76/0 ≺893/576/76/0 ≻893/576/76/0 ←1139/384/-116/0 →1139/384/-116/0 ↑585/694/194/0 ↓585/694/194/0 ↔1139/384/-116/0 ↗1139/694/194/0 ↘1139/694/194/0 ≃893/494/-6/0 ⇐1139/384/-116/0 ⇒1139/384/-116/0 ⇔1139/384/-116/0 ∝893/431 ′329/556 ∞1139/431 ∈770/576/76/0 ∀647/694 ∃647/694 ¬770/431 ∅585/750/56/0 ⊤893/694 ⊥893/694 ∪770/556 ∩770/556 ∧770/556 ∨770/556 ⌊524/750/250/0 ⌋524/750/250/0 ⌈524/750/250/0 ⌉524/750/250/0 {585/750/250/0 }585/750/250/0 ⟨462/750/250/0 ⟩462/750/250/0 ∣339/750/250/0 ∥585/750/250/0 ∖585/750/250/0 ∇954/683 †524/694/194/0"
+};
+const FONTS = {}, KERNS = {};
+for (const [name, text] of Object.entries(TFM)) {
+  const table = new Map();
+  for (const item of text.split(" ")) {
+    const chars = Array.from(item);
+    if (name[0] === "k") table.set(chars[0] + chars[1], Number(chars.slice(2).join("")));
+    else table.set(chars[0], chars.slice(1).join("").split("/").map(Number));
+  }
+  if (name[0] === "k") KERNS[name[1]] = table; else FONTS[name] = table;
+}
+
+/* ===================== labels: a small TeX typesetter =====================
+   Handles text, kerning, \textbf etc. and simple math as TeX would set them.
+   Anything it does not know makes it give up (`exact: false`) and the canvas
+   shows the raw source instead -- the TeX preview is the truth then. */
+const SYMBOLS = {};
+const addSymbols = (font, cls, names) => names.split(" ").forEach(t => {
+  const chars = Array.from(t), name = chars.slice(1).join("");
+  SYMBOLS[name] = { ch: chars[0], font, cls };
+});
+addSymbols("m", "ord", "αalpha βbeta γgamma δdelta ϵepsilon ζzeta ηeta θtheta ιiota κkappa λlambda μmu νnu ξxi πpi ρrho σsigma τtau υupsilon ϕphi χchi ψpsi ωomega εvarepsilon ϑvartheta ϖvarpi ϱvarrho ςvarsigma φvarphi ∂partial ℓell");
+addSymbols("r", "ord", "ΓGamma ΔDelta ΘTheta ΛLambda ΞXi ΠPi ΣSigma ΥUpsilon ΦPhi ΨPsi ΩOmega %% && ## $$");
+addSymbols("s", "ord", "∞infty ∇nabla ∀forall ∃exists ¬neg ∅emptyset ′prime ⊤top ⊥bot ∥| ");
+addSymbols("s", "bin", "−minus ⋅cdot ×times ∗ast ÷div ±pm ∓mp ⊕oplus ⊖ominus ⊗otimes ∘circ ∙bullet ∪cup ∩cap ∧wedge ∧land ∨vee ∨lor ∖setminus †dagger");
+addSymbols("m", "bin", "⋆star");
+addSymbols("s", "rel", "≡equiv ⊆subseteq ⊇supseteq ≤leq ≤le ≥geq ≥ge ∼sim ≈approx ⊂subset ⊃supset ≪ll ≫gg ≺prec ≻succ ←leftarrow ←gets →rightarrow →to ↑uparrow ↓downarrow ↔leftrightarrow ↗nearrow ↘searrow ≃simeq ⇐Leftarrow ⇒Rightarrow ⇔Leftrightarrow ∝propto ∈in ∣mid ∥parallel");
+addSymbols("s", "open", "⌊lfloor ⌈lceil ⟨langle {{");
+addSymbols("s", "close", "⌋rfloor ⌉rceil ⟩rangle }}");
+const FUNCTIONS = new Set("arccos arcsin arctan cos cosh cot det dim exp gcd inf ker lim ln log max min sin sinh sup tan tanh Pr hom deg".split(" "));
+const MU = { thin: 3 / 18, med: 4 / 18, thick: 5 / 18 };
+const MATH_SPACE = {                 // TeXbook p. 170; capitals: not in scripts
+  "ord op": "thin", "ord bin": "Med", "ord rel": "Thick", "op ord": "thin", "op op": "thin", "op rel": "Thick",
+  "bin ord": "Med", "bin op": "Med", "bin open": "Med", "rel ord": "Thick", "rel op": "Thick", "rel open": "Thick",
+  "close op": "thin", "close bin": "Med", "close rel": "Thick", "ord inner": "Thin", "inner ord": "Thin",
+  "punct ord": "Thin", "punct op": "Thin", "punct rel": "Thin", "punct open": "Thin", "punct close": "Thin", "punct punct": "Thin"
+};
+const ACCENTS = { hat: ["\u0302", 0.264], bar: ["\u0304", 0.137], tilde: ["\u0303", 0.237], dot: ["\u0307", 0.237], vec: ["\u20d7", 0.284] };
+class GiveUp extends Error {}
+
+// a box: { w, h, d, items: [{ text, font, size, x, y, w }] } in pt, y up from the baseline
+const emptyBox = () => ({ w: 0, h: 0, d: 0, items: [] });
+function putBox(box, b, x, y) {
+  for (const it of b.items) box.items.push({ ...it, x: it.x + x, y: it.y + y });
+  box.h = Math.max(box.h, b.h + y);
+  box.d = Math.max(box.d, b.d - y);
+}
+function metricsOf(ch, font, script) {
+  const small = script && FONTS[font + "7"];
+  const table = small || FONTS[font];
+  const size = script === 2 ? 5 : script ? 7 : 10;
+  let m = table.get(ch), base = ch;
+  if (!m) {                                         // ä: measure the letter under the accent
+    const parts = Array.from(ch.normalize("NFD"));
+    base = parts[0];
+    m = table.get(base);
+    if (m && parts.length > 1) m = [m[0], Math.max(m[1] + 240, 660), m[2] || 0, m[3] || 0];
+  }
+  if (!m) return null;
+  return { w: m[0] * size / 1000 * (script === 2 ? 1.196 : 1), h: m[1] * size / 1000, d: (m[2] || 0) * size / 1000, ic: (m[3] || 0) * size / 1000, size };
+}
+function readToken(s, i) {
+  if (s[i] !== "\\") {
+    const ch = String.fromCodePoint(s.codePointAt(i));
+    return { t: ch, end: i + ch.length };
+  }
+  const word = /^\\([A-Za-z]+) */.exec(s.slice(i));
+  if (word) return { cmd: word[1], end: i + word[0].length };
+  return { cmd: s[i + 1], end: i + 2 };
+}
+function readArg(s, i) {
+  while (s[i] === " ") i++;
+  if (i >= s.length) throw new GiveUp();
+  if (s[i] === "{") {
+    const [inner, end] = parseGroup(s, i);
+    return { src: inner, end };
+  }
+  const t = readToken(s, i);
+  return { src: s.slice(i, t.end), end: t.end };
+}
+
+const LIGATURES = [["ffi", "ﬃ"], ["ffl", "ﬄ"], ["ff", "ﬀ"], ["fi", "ﬁ"], ["fl", "ﬂ"], ["---", "—"], ["--", "–"], ["``", "“"], ["''", "”"]];
+const TEXT_FONT = { textbf: "b", textit: "i", emph: "i", textrm: "r", textnormal: "r", textup: "r", textmd: "r", mbox: null };
+const TEXT_SWITCH = { bfseries: "b", bf: "b", itshape: "i", it: "i", em: "i", rmfamily: "r", normalfont: "r", rm: "r" };
+const TEXT_CHAR = { "%": "%", "&": "&", "#": "#", "$": "$", "{": "{", "}": "}", "_": "_", ss: "ß", ae: "æ", o: "ø", textendash: "–", textemdash: "—" };
+const TEXT_SPACE = { ",": 10 / 6, quad: 10, qquad: 20, enspace: 5, ";": 25 / 9, "!": -10 / 6 };
+
+function textBox(src, font, box, state) {
+  let i = 0;
+  while (i < src.length) {
+    const rest = src.slice(i), c = src[i];
+    if (c === "$") {
+      const end = findDollar(src, i + 1);
+      const m = mathBox(src.slice(i + 1, end), 0);
+      putBox(box, m, box.w, 0);
+      box.w += m.w;
+      state.prev = null; state.sf = 1000;
+      i = end + 1;
+    } else if (c === "{") {
+      const [inner, end] = parseGroup(src, i);
+      state.prev = null;
+      textBox(inner, font, box, state);
+      state.prev = null;
+      i = end;
+    } else if (c === "\\") {
+      const t = readToken(src, i);
+      i = t.end;
+      state.word = null;
+      if (has(TEXT_CHAR, t.cmd)) {
+        putChar(box, state, TEXT_CHAR[t.cmd], font);
+        continue;
+      }
+      state.prev = null;
+      if (has(TEXT_FONT, t.cmd)) {
+        const a = readArg(src, i);
+        const f = TEXT_FONT[t.cmd] || font;
+        textBox(a.src, f, box, state);
+        if (f === "i" && state.lastIc && src[a.end] !== "." && src[a.end] !== ",") box.w += state.lastIc;
+        state.prev = null;
+        i = a.end;
+      } else if (has(TEXT_SWITCH, t.cmd)) font = TEXT_SWITCH[t.cmd];
+      else if (has(TEXT_SPACE, t.cmd)) { box.w += TEXT_SPACE[t.cmd]; state.word = null; }
+      else if (t.cmd === " ") { box.w += spaceOf(font); state.word = null; }
+      else if (t.cmd === "ldots" || t.cmd === "dots") {
+        for (let k = 0; k < 3; k++) { putChar(box, state, ".", font); box.w += 10 / 6; state.prev = state.word = null; }
+      } else throw new GiveUp();
+    } else if (c === " " || c === "~") {
+      while (c === " " && src[i + 1] === " ") i++;
+      const sf = c === "~" ? state.sf : state.sf;
+      box.w += spaceOf(font) + (sf >= 2000 ? 10 / 9 : 0);
+      state.prev = state.word = null;
+      i++;
+    } else {
+      const lig = LIGATURES.find(l => rest.startsWith(l[0]));
+      if (lig) { putChar(box, state, lig[1], font); i += lig[0].length; continue; }
+      const t = readToken(src, i);
+      if (t.t === "^" || t.t === "_") throw new GiveUp();     // TeX would stop: "Missing $"
+      putChar(box, state, t.t === "'" ? "’" : t.t === "`" ? "‘" : t.t, font);
+      i = t.end;
+    }
+  }
+}
+/* What pdfLaTeX prints outside $...$ beyond ASCII: measured with TeX Live 2023, one by one. */
+const TEX_PRINTS = /^[\x20-\x7e\u00a0-\u00aa\u00ac\u00ae-\u00ba\u00bc-\u00cf\u00d1-\u00dd\u00df-\u00ef\u00f1-\u00fd\u00ff-\u0103\u0106-\u010f\u0112-\u0117\u011a-\u0125\u0128-\u012d\u0130-\u0137\u0139-\u013e\u0141-\u0148\u014c-\u0165\u0168-\u0171\u0174-\u017e\u0192\u01c4-\u01d4\u01e2\u01e3\u01e6-\u01e9\u01f0\u01f4\u01f5\u0218-\u021b\u0232\u0233\u0237\u02c6\u02c7\u02d8\u02d9\u02dc\u02dd\u1e02\u1e03\u1e0d\u1e1e-\u1e21\u1e25\u1e30\u1e31\u1e37\u1e43\u1e45\u1e47\u1e5b\u1e63\u1e6d\u1e8e-\u1e91\u1e9e\u1ef2\u1ef3\u2010-\u2016\u2018\u2019\u201c\u201d\u2020-\u2022\u2026\u2030\u2031\u203b\u203d\u2044\u204e\u2052\u20a1\u20a4\u20a6\u20a9\u20ab\u20ac\u20b1\u2103\u2116\u2117\u211e\u2120\u2122\u2126\u2127\u212e\u2190-\u2193\u2329\u232a\u2422\u2423\u25e6\u25ef\u266a\u27e8\u27e9\ufb00-\ufb04]$/u;
+const unprintable = s => Array.from(s).find(c => !TEX_PRINTS.test(c));
+const spaceOf = font => font === "b" ? 3.8333 : font === "i" ? 3.5777 : 3.3333;
+function putChar(box, state, ch, font) {
+  if (unprintable(ch)) throw new GiveUp();
+  const m = ch === "_" ? { w: 3.6, h: 0, d: 0, ic: 0, size: 10 } : metricsOf(ch, font, 0) || { w: 5, h: 6.94, d: 0, ic: 0, size: 10 };
+  if (state.prev && state.font === font) box.w += (KERNS[font].get(state.prev + ch) || 0) / 100;
+  if (state.word && state.font === font) {
+    state.word.text += ch;
+    state.word.w = box.w + m.w - state.word.x;
+  } else {
+    state.word = { text: ch, font, size: 10, x: box.w, y: 0, w: m.w };
+    box.items.push(state.word);
+  }
+  box.w += m.w;
+  box.h = Math.max(box.h, m.h);
+  box.d = Math.max(box.d, m.d);
+  state.prev = ch; state.font = font; state.lastIc = m.ic;
+  if (/[A-Z]/.test(ch)) state.sf = 999;
+  else if (/[.?!]/.test(ch)) state.sf = state.sf < 1000 ? 1000 : 3000;
+  else if (ch === ":") state.sf = state.sf < 1000 ? 1000 : 2000;
+  else if (!/[)’\]”]/.test(ch)) state.sf = 1000;
+}
+function findDollar(s, i) {
+  for (let depth = 0; i < s.length; i++) {
+    if (s[i] === "\\") i++;
+    else if (s[i] === "{") depth++;
+    else if (s[i] === "}") depth--;
+    else if (s[i] === "$" && !depth) return i;
+  }
+  throw new GiveUp();
+}
+
+function charBox(ch, font, script, cls) {
+  const m = metricsOf(ch, font, script);
+  if (!m) throw new GiveUp();
+  return { cls, w: m.w, ic: m.ic, h: m.h, d: m.d, char: true,
+           items: [{ text: ch, font, size: m.size, x: 0, y: 0, w: m.w }] };
+}
+function mathAtom(s, i, script, roman) {
+  const t = readToken(s, i);
+  if (t.t !== undefined) {
+    const c = t.t;
+    if (c === "{") {
+      const [inner, end] = parseGroup(s, i);
+      return [{ ...mathBox(inner, script, roman), cls: "ord", ic: 0 }, end];
+    }
+    if (c === "}" || c === "$" || c === "~") throw new GiveUp();
+    if (/[A-Za-z]/.test(c)) {
+      if (!roman) return [charBox(c, "m", script, "ord"), t.end];
+      const word = /^[A-Za-z]+/.exec(s.slice(i))[0];
+      return [wordBox(word, roman, script, "ord"), i + word.length];
+    }
+    if (/[0-9]/.test(c)) return [charBox(c, roman === "b" ? "b" : "r", script, "ord"), t.end];
+    if (c === "-") return [charBox("−", "s", script, "bin"), t.end];
+    if (c === "*") return [charBox("∗", "s", script, "bin"), t.end];
+    if (c === "|") return [charBox("∣", "s", script, "ord"), t.end];
+    if (c === "+") return [charBox(c, "r", script, "bin"), t.end];
+    if (c === "=" || c === ":") return [charBox(c, "r", script, "rel"), t.end];
+    if (c === "<" || c === ">") return [charBox(c, "m", script, "rel"), t.end];
+    if (c === "/" || c === ".") return [charBox(c, "m", script, "ord"), t.end];
+    if (c === ",") return [charBox(c, "m", script, "punct"), t.end];
+    if (c === ";") return [charBox(c, "r", script, "punct"), t.end];
+    if (c === "(" || c === "[") return [charBox(c, "r", script, "open"), t.end];
+    if (/[)\]?!]/.test(c)) return [charBox(c, "r", script, "close"), t.end];
+    throw new GiveUp();
+  }
+  const cmd = t.cmd, size = script === 2 ? 5 : script ? 7 : 10;
+  if (cmd === "prime") {            // the TeX glyph sits on the baseline, Unicode's already hangs high
+    const b = charBox("′", "s", script, "ord");
+    b.items[0].size = size / 0.7; b.items[0].y = -0.36 * size / 0.7;
+    return [b, t.end];
+  }
+  if (has(SYMBOLS, cmd)) return [charBox(SYMBOLS[cmd].ch, SYMBOLS[cmd].font, script, SYMBOLS[cmd].cls), t.end];
+  if (cmd === "varnothing") throw new GiveUp();
+  const space = { ",": 3, ":": 4, ">": 4, ";": 5, "!": -3, " ": 6, quad: 18, qquad: 36 }[cmd];
+  if (space) return [{ ...emptyBox(), cls: "space", w: space * size / 18, ic: 0 }, t.end];
+  if (cmd === "ne" || cmd === "neq") {
+    const b = charBox("=", "r", script, "rel");
+    b.items[0].text = "≠"; b.h = 0.694 * size; b.d = 0.194 * size;
+    return [b, t.end];
+  }
+  if (cmd === "ldots" || cmd === "dots" || cmd === "cdots") {
+    const b = { ...emptyBox(), cls: "inner", ic: 0 };
+    for (let k = 0; k < 3; k++) {
+      const dot = cmd === "cdots" ? charBox("⋅", "s", script) : charBox(".", "m", script);
+      putBox(b, dot, b.w, 0);
+      b.w += dot.w + (k < 2 ? size / 6 : 0);
+    }
+    return [b, t.end];
+  }
+  if (FUNCTIONS.has(cmd)) {
+    const b = wordBox(cmd, "r", script, "op");
+    b.w += metricsOf(cmd[cmd.length - 1], "r", script).ic;
+    return [b, t.end];
+  }
+  if (has(ACCENTS, cmd)) {
+    const a = readArg(s, t.end), b = mathBox(a.src, script, roman);
+    if (b.items.length !== 1 || Array.from(b.items[0].text).length !== 1) throw new GiveUp();
+    b.items[0].text += ACCENTS[cmd][0];
+    b.h += ACCENTS[cmd][1] * size;
+    return [{ ...b, cls: "ord", ic: 0 }, a.end];
+  }
+  const big = { sum: ["∑", 10.5556, 7.5, 2.5, 0], prod: ["∏", 9.4445, 7.5, 2.5, 0], int: ["∫", 4.7222, 8.0556, 3.0556, 1.9445] }[cmd];
+  if (big && !script) {
+    return [{ cls: "op", w: big[1] + big[4], ic: big[4], h: big[2], d: big[3], big: true,
+      items: [{ text: big[0], font: "s", size: 10, x: 0, y: 0, w: big[1] }] }, t.end];
+  }
+  if (cmd === "mathrm" || cmd === "mathbf" || cmd === "mathit") {
+    const a = readArg(s, t.end);
+    return [{ ...mathBox(a.src, script, { mathrm: "r", mathbf: "b", mathit: "i" }[cmd]), cls: "ord", ic: 0 }, a.end];
+  }
+  throw new GiveUp();
+}
+function wordBox(word, font, script, cls) {          // \log, \mathrm{Var}: kerned like text
+  const b = { ...emptyBox(), cls, ic: 0 };
+  let prev = "", size = 10;
+  for (const ch of word) {
+    const m = metricsOf(ch, font, script);
+    size = m.size;
+    b.w += (KERNS[font].get(prev + ch) || 0) * size / 1000 + m.w;
+    b.h = Math.max(b.h, m.h);
+    b.d = Math.max(b.d, m.d);
+    prev = ch;
+  }
+  b.items.push({ text: word, font, size, x: 0, y: 0, w: b.w });
+  return b;
+}
+function mathBox(s, script, roman) {
+  const atoms = [];
+  let i = 0;
+  while (i < s.length) {
+    if (s[i] === " ") { i++; continue; }
+    let atom = null;
+    if (s[i] !== "^" && s[i] !== "_" && s[i] !== "'") [atom, i] = mathAtom(s, i, script, roman);
+    else atom = { ...emptyBox(), cls: "ord", ic: 0 };
+    let sup = null, sub = null, primes = "";
+    for (;;) {
+      while (s[i] === " ") i++;
+      if (s[i] === "'") { primes += "\\prime "; i++; }
+      else if (s[i] === "^" && sup === null) { const a = readArg(s, i + 1); sup = a.src; i = a.end; }
+      else if (s[i] === "_" && sub === null) { const a = readArg(s, i + 1); sub = a.src; i = a.end; }
+      else if (s[i] === "^" || s[i] === "_") throw new GiveUp();
+      else break;
+    }
+    if (primes) sup = primes + (sup || "");
+    if (atom.cls === "space" && (sup !== null || sub !== null)) throw new GiveUp();
+    atoms.push(addScripts(atom, sup, sub, script));
+  }
+  // a binary operator without two operands is an ordinary symbol (-x, "+")
+  let prev = null;
+  for (const a of atoms) {
+    if (a.cls === "space") continue;
+    if (a.cls === "bin" && (!prev || /^(bin|op|rel|open|punct)$/.test(prev.cls))) a.cls = "ord";
+    if (prev && prev.cls === "bin" && /^(rel|close|punct)$/.test(a.cls)) prev.cls = "ord";
+    prev = a;
+  }
+  if (prev && prev.cls === "bin") prev.cls = "ord";
+  const box = emptyBox();
+  prev = null;
+  const em = script === 2 ? 5 : script ? 7 : 10;
+  for (const a of atoms) {
+    if (prev && a.cls !== "space") {
+      const sp = MATH_SPACE[prev.cls + " " + a.cls];
+      if (sp && (!script || sp === "thin")) box.w += MU[sp.toLowerCase()] * em;
+    }
+    putBox(box, a, box.w, 0);
+    box.w += a.w;
+    if (a.cls !== "space") prev = a;
+  }
+  return box;
+}
+const SUPDROP = 2.4722, SUBDROP = 0.5000;              // cmsy7
+function addScripts(a, sup, sub, script) {          // TeXbook, appendix G, rule 18
+  if (sup === null && sub === null) return a.char ? { ...a, w: a.w + a.ic } : a;
+  const next = script ? 2 : 1, em = script === 2 ? 5 : script ? 7 : 10, xh = 0.430555 * em;
+  const S = sup === null ? null : mathBox(sup, next), B = sub === null ? null : mathBox(sub, next);
+  const out = { ...emptyBox(), cls: a.cls, ic: 0 };
+  const nucleus = a.big ? a.w - a.ic : a.w;
+  putBox(out, a, 0, 0);
+  let u = a.char ? 0 : a.h - SUPDROP, v = a.char ? 0 : a.d + SUBDROP;
+  if (S) u = Math.max(u, (script ? 0.431115 : 0.362892) * em, S.d + xh / 4);
+  if (!S) v = Math.max(v, (script ? 0.142858 : 0.15) * em, B.h - 0.8 * xh);
+  else if (B) {
+    v = Math.max(v, (script ? 0.285714 : 0.247217) * em);
+    const gap = (u - S.d) - (B.h - v);
+    if (gap < 1.6) {
+      v += 1.6 - gap;
+      const psi = 0.8 * xh - (u - S.d);
+      if (psi > 0) { u += psi; v -= psi; }
+    }
+  }
+  let w = 0;
+  if (S) { putBox(out, S, nucleus + a.ic, u); w = Math.max(w, S.w + a.ic + 0.5); }
+  if (B) { putBox(out, B, nucleus, -v); w = Math.max(w, B.w + 0.5); }
+  out.w = nucleus + w;
+  return out;
+}
+
+/* Labels that this page cannot set (tabular, \parbox, font sizes, ...). TeX sets
+   them on the server; until then, or without a server, their plain words stand in. */
+const texSizes = new Map(), texPictures = new Map();       // label -> size;  [label, colour, background] -> picture
+const FONT_SIZES = { tiny: 5, scriptsize: 7, footnotesize: 8, small: 9, normalsize: 10, large: 12, Large: 14.4, LARGE: 17.28, huge: 20.74, Huge: 24.88 };
+function roughBox(src) {
+  const first = /\\(tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)(?![A-Za-z])/.exec(src);
+  const size = first && first.index < 25 ? FONT_SIZES[first[1]] : 10, par = /\\parbox\{([0-9]{1,3})mm\}/.exec(src);
+  const width = s => Array.from(s).reduce((sum, ch) => sum + (metricsOf(ch, "r", 0) || { w: 5 }).w, 0) * size / 10;
+  let lines = src.replace(/\\(?:begin|end)\{[^{}]*\}(?:\{@\{\}[a-z]*@\{\}\})?|\\parbox\{[^{}]*\}|\\(?:textcolor|color)(?:\[[A-Z]*\])?\{[^{}]*\}/g, "")
+    .replace(/\\(?:left|right|space)skip\s*(?:=?\s*[0-9.]+(?:pt|em)?(?:\s*(?:plus|minus)\s*[0-9.]+(?:pt|em))*)?/g, "")
+    .split("\\\\").map(s => s.replace(/\\(?:frac|text|mathrm|mathbf|mathcal|mathbb|text[a-z]{2}|emph|vec|hat|bar|left|right|displaystyle|centering|raggedright|raggedleft|[a-z]+series|[a-z]+family|[a-z]+shape|bf|it|tt|rm|sf|em|tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)(?![A-Za-z])\s*/g, "")
+      .replace(/\\([A-Za-z]+) ?|\\(.)/g, (m, word, sign) => word || sign).replace(/[{}$^_]/g, "").trim());
+  if (par) {
+    const limit = par[1] / PT;
+    lines = lines.flatMap(s => s.split(" ").reduce((out, word) => {
+      const last = out.length ? out[out.length - 1] + " " + word : null;
+      if (last !== null && width(last) <= limit) out[out.length - 1] = last; else out.push(word);
+      return out;
+    }, []));
+  }
+  const box = emptyBox(), step = 1.2 * size, w = par ? par[1] / PT : Math.max(...lines.map(width)), high = (lines.length - 1) * step + 0.9 * size;
+  if (src) Object.assign(box, { w, h: high / 2 + 2.5, d: high / 2 - 2.5,
+    items: lines.map((text, k) => ({ text, font: "raw", size, w: width(text), x: (w - width(text)) / 2, y: high / 2 + 2.5 - 0.7 * size - k * step })) });
+  return box;
+}
+const labelKey = (label, colour, back) => JSON.stringify([label, colour, back]);
+let labelQueue = new Map(), labelTimer = 0, labelBusy = false;
+function texLabel(src, colour, back) {                     // the picture, or null and an order for it
+  const key = labelKey(src, colour, back);
+  if (texPictures.has(key)) return texPictures.get(key);
+  if (server.tex && !unprintable(src) && !labelProblems(src).length) {
+    labelQueue.set(key, [src, colour, back]);
+    clearTimeout(labelTimer);
+    labelTimer = setTimeout(orderLabels, 150);
+  }
+  return null;
+}
+async function orderLabels() {
+  if (labelBusy || !labelQueue.size || !server.tex) return;
+  labelBusy = true;
+  const batch = [...labelQueue].slice(0, 24);
+  for (const [key] of batch) labelQueue.delete(key);
+  try {
+    const r = await api("/api/labels", { labels: batch.map(([, item]) => item) });
+    if (texPictures.size > 2000) { texPictures.clear(); texSizes.clear(); labelCache.clear(); }
+    batch.forEach(([key, [src]], k) => {
+      const t = Array.isArray(r.labels) ? r.labels[k] : null, href = t && png(t.png);
+      const good = href && ["w", "h", "d", "x", "y", "pw", "ph"].every(f => Number.isFinite(t[f]));
+      texPictures.set(key, good ? { href, x: t.x, y: t.y, pw: t.pw, ph: t.ph } : null);    // null: TeX refuses it
+      if (good) { texSizes.set(src, { w: t.w, h: t.h, d: t.d }); labelCache.delete(src); }
+    });
+    render();
+  } catch (err) {
+    if (err.kind === "offline") checkServer();             // it asks again when the server is back
+  } finally {
+    labelBusy = false;
+    if (labelQueue.size) orderLabels();
+  }
+}
+
+const labelCache = new Map();
+/* { w, h, d, items, exact }: the label as TeX sets it, in pt */
+function layoutLabel(src) {
+  src = src || "";
+  let box = labelCache.get(src);
+  if (box) return box;
+  box = emptyBox();
+  try {
+    textBox(src.replace(/^ +| +$/g, ""), "r", box, { sf: 1000 });
+    box.exact = true;
+  } catch (err) {
+    const size = texSizes.get(src);
+    box = size ? { ...emptyBox(), ...size, tex: true } : roughBox(src);
+    box.exact = !!size;
+    box.src = src;
+  }
+  if (labelCache.size > 2000) labelCache.clear();
+  labelCache.set(src, box);
+  return box;
+}
+
+/* ===================== TikZ geometry, in mm with y up ===================== */
+const PT = 25.4 / 72.27;                              // one TeX point in mm
+const INNER_SEP = 3.333, ROUNDED = 4;
+const LINE_WIDTH = { "ultra thin": 0.1, "very thin": 0.2, thin: 0.4, semithick: 0.6, thick: 0.8, "very thick": 1.2, "ultra thick": 1.6 };
+const lineWidthPt = o => LINE_WIDTH[o.width || "thin"];
+
+/* Half width and height of the drawn outline: the minimum size, or the label
+   plus inner sep, whichever is larger (pgfmoduleshapes, shapes.geometric). */
+function halfSize(n, ignoreMinimum) {
+  const L = layoutLabel(n.label), sep = has(n, "pad") ? n.pad : INNER_SEP;
+  let hw = (L.w / 2 + sep) * PT, hh = ((L.h + L.d) / 2 + sep) * PT;
+  const mw = ignoreMinimum ? 0 : (n.minw || 0) / 2, mh = ignoreMinimum ? 0 : (n.minh || 0) / 2;
+  if (n.shape === "circle") hw = hh = Math.max(Math.hypot(hw, hh), mw, mh);
+  else {
+    if (n.shape === "ellipse") { hw *= 1.4142136; hh *= 1.4142136; }
+    hw = Math.max(hw, mw);
+    hh = Math.max(hh, mh);
+  }
+  return { hw, hh };
+}
+/* Where the ray from the node's centre in direction (dx, dy) leaves it.
+   Edges stop at the outer border: half a line width outside the outline. */
+function borderPoint(n, dx, dy) {
+  const { hw, hh } = halfSize(n), sep = lineWidthPt(n) / 2 * PT;
+  const a = hw + sep, b = hh + sep, len = Math.hypot(dx, dy);
+  if (len < 1e-9) return { x: n.x, y: n.y + b };
+  const t = n.shape === "rectangle"
+    ? Math.min(Math.abs(dx) < 1e-9 ? Infinity : a / Math.abs(dx), Math.abs(dy) < 1e-9 ? Infinity : b / Math.abs(dy))
+    : 1 / Math.hypot(dx / a, dy / b);
+  return { x: n.x + dx * t, y: n.y + dy * t };
+}
+const rotate = (dx, dy, deg) => {
+  const r = deg * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+  return [dx * c - dy * s, dx * s + dy * c];
+};
+/* The path of `to[bend left=a]`: tikzlibrarytopaths, \tikz@to@compute@relative.
+   The ends leave the centres at +a and arrive at -a against the centre line;
+   the control points then sit 0.3915 d from the ends, d and the angles being
+   measured between the *border* points. */
+function edgeCurve(a, b, bend) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const p0 = borderPoint(a, ...rotate(dx, dy, bend || 0)), p3 = borderPoint(b, ...rotate(-dx, -dy, -(bend || 0)));
+  if (!bend) return { p0, p3 };
+  const ex = p3.x - p0.x, ey = p3.y - p0.y;
+  const [ux, uy] = rotate(ex * 0.3915, ey * 0.3915, bend), [vx, vy] = rotate(-ex * 0.3915, -ey * 0.3915, -bend);
+  return { p0, p1: { x: p0.x + ux, y: p0.y + uy }, p2: { x: p3.x + vx, y: p3.y + vy }, p3 };
+}
+function curvePoint(c, t) {
+  if (!c.p1) return { x: c.p0.x + (c.p3.x - c.p0.x) * t, y: c.p0.y + (c.p3.y - c.p0.y) * t };
+  const s = 1 - t, k = [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t], P = [c.p0, c.p1, c.p2, c.p3];
+  return { x: P.reduce((v, p, i) => v + p.x * k[i], 0), y: P.reduce((v, p, i) => v + p.y * k[i], 0) };
+}
+function midTangent(c) {
+  let dx, dy;
+  if (c.p1) { dx = c.p3.x + c.p2.x - c.p1.x - c.p0.x; dy = c.p3.y + c.p2.y - c.p1.y - c.p0.y; }
+  else { dx = c.p3.x - c.p0.x; dy = c.p3.y - c.p0.y; }
+  const len = Math.hypot(dx, dy) || 1;
+  return [dx / len, dy / len];
+}
+/* Stealth from arrows.meta: length 3pt + 4.5 lw, width 3/4 of it, inset 0.325. */
+function stealth(lw) {
+  const length = 3 + 4.5 * lw, width = 0.75 * length, inset = 0.325 * length;
+  const inner = Math.min(lw, (length - inset) / 4);
+  const miter = 0.5 * inner * Math.sqrt(1 + 4 * (inset / width) ** 2);
+  return { length: length * PT, width: width * PT, inset: inset * PT, shorten: (length - inset - miter + 0.25 * inner) * PT };
+}
+/* Everything the canvas draws for one edge. */
+function edgeGeometry(e, a, b) {
+  const c = edgeCurve(a, b, e.bend), lw = lineWidthPt(e), tip = stealth(lw);
+  const line = { ...c }, tips = [];
+  const cut = (end, support) => {
+    const p = c[end], dx = p.x - support.x, dy = p.y - support.y, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
+    line[end] = { x: p.x - ux * tip.shorten, y: p.y - uy * tip.shorten };
+    const at = (l, w) => ({ x: p.x - ux * l - uy * w, y: p.y - uy * l + ux * w });
+    tips.push([p, at(tip.length, tip.width / 2), at(tip.length - tip.inset, 0), at(tip.length, -tip.width / 2)]);
+  };
+  if (e.arrow === "->" || e.arrow === "<->") cut("p3", c.p2 || c.p0);
+  if (e.arrow === "<-" || e.arrow === "<->") cut("p0", c.p1 || c.p3);
+  let label = null;
+  if (e.label) {                                      // `auto`: \tikz@auto@anchor
+    const [tx, ty] = midTangent(c), m = curvePoint(c, 0.5), L = layoutLabel(e.label);
+    const hw = (L.w / 2 + INNER_SEP + lw / 2) * PT, hh = ((L.h + L.d) / 2 + INNER_SEP + lw / 2) * PT;
+    let sx, sy;                                       // which way the label moves off the line
+    if (tx > 0.05) { sy = 1; sx = ty > 0.05 ? -1 : ty < -0.05 ? 1 : 0; }
+    else if (tx < -0.05) { sy = -1; sx = ty > 0.05 ? -1 : ty < -0.05 ? 1 : 0; }
+    else { sy = 0; sx = ty > 0 ? -1 : 1; }
+    label = { x: m.x + sx * hw, y: m.y + sy * hh, hw, hh, box: L };
+  }
+  return { curve: c, line, tips, label, mid: curvePoint(c, 0.5) };
+}
+
+/* ===================== state ===================== */
+const $ = id => document.getElementById(id);
+const PX = 40 / 10;                     // px per mm at zoom 1
+const NAVY = "#1F3A5F";
+let STORE = "tikz-studio.v2";
+const clone = v => JSON.parse(JSON.stringify(v));
+
+let scene = { version: 1, nodes: [], edges: [] };       // the only document state, always valid
+let undoStack = [], redoStack = [], lastCommit = { tag: null, time: 0 };
+let selNodes = new Set(), selEdges = new Set();         // node ids, edge indices
+let tool = "select", snap = true, pendingFrom = null;
+const view = { z: 1, x: 0, y: 0 };                      // screen px = (x, y) + z * world px
+
+const nodeById = (id, s) => (s || scene).nodes.find(n => n.id === id);
+const problemOf = s => {
+  try { validate(s); return null; } catch (err) {
+    if (!(err instanceof SceneError)) throw err;
+    return explain(err.problems[0], s);
+  }
+};
+/* "nodes[3].label: ..." -> "Node calc, label: ..." */
+function explain(problem, s) {
+  return problem.replace(/^(nodes|edges)\[(\d+)\](?:\.(\w+))?/, (all, kind, k, field) => {
+    const o = s[kind][k];
+    const who = kind === "nodes" ? "Node " + (o && o.id) : "Edge " + (o && o.from) + " to " + (o && o.to);
+    return who + (field ? ", " + field : "");
+  });
+}
+/* An entry is a scene, plus the text of the code panel if the action replaced that. */
+function pushUndo(before, text) {
+  undoStack.push(text === undefined ? { scene: before } : { scene: before, text });
+  if (undoStack.length > 200) undoStack.shift();
+  redoStack = [];
+}
+/* Change the scene. Refuses (and says why) rather than ever holding an invalid
+   scene. Commits with the same tag in quick succession are one undo step. */
+function commit(change, tag) {
+  const before = JSON.stringify(scene), next = JSON.parse(before);
+  change(next);
+  const problem = problemOf(next);
+  if (problem) return problem;
+  if (JSON.stringify(next) === before) return null;
+  const now = Date.now();
+  if (!(tag && tag === lastCommit.tag && now - lastCommit.time < 1200)) pushUndo(before);
+  lastCommit = { tag, time: now };
+  scene = next;
+  render();
+  return null;
+}
+function commitOrToast(change, tag) {
+  const problem = commit(change, tag);
+  if (problem) toast(problem);
+  return !problem;
+}
+function timeTravel(from, to) {
+  if (gesture) cancelGesture();
+  if (!from.length) return;
+  closeInline(false, true);
+  const entry = from.pop(), now = { scene: JSON.stringify(scene) };
+  if ("text" in entry) { now.text = draft; setDraft(entry.text); }
+  to.push(now);
+  scene = JSON.parse(entry.scene);
+  lastCommit = { tag: null, time: 0 };
+  render();
+  flushCode();
+}
+const undo = () => timeTravel(undoStack, redoStack);
+const redo = () => timeTravel(redoStack, undoStack);
+
+function select(nodes, edges) {
+  selNodes = new Set(nodes || []);
+  selEdges = new Set(edges || []);
+  render();
+}
+function freshIds(s, count) {
+  const used = new Set(s.nodes.map(n => n.id)), out = [];
+  for (let k = 1; out.length < count; k++) if (!used.has("n" + k)) out.push("n" + k);
+  return out;
+}
+let toastTimer = 0;
+function toast(text) {
+  $("toast").textContent = text;
+  $("toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $("toast").hidden = true; }, 3000 + text.length * 40);
+}
+
+/* ===================== canvas ===================== */
+const canvas = $("canvas");
+function el(tag, attrs, parent) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in attrs) if (attrs[k] !== undefined && attrs[k] !== null) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const f3 = v => String(Math.round(v * 1000) / 1000);
+const X = mm => f3(mm * PX), Y = mm => f3(-mm * PX);
+const pathOf = c => "M" + X(c.p0.x) + " " + Y(c.p0.y) + (c.p1
+  ? " C" + [c.p1, c.p2, c.p3].map(p => X(p.x) + " " + Y(p.y)).join(" ")
+  : " L" + X(c.p3.x) + " " + Y(c.p3.y));
+let overlay = {};                      // what the running gesture adds: guides, rubber band, ...
+
+function drawLabel(box, x, y, color, parent, back) {
+  if (box.src !== undefined) {
+    const pic = texLabel(box.src, color, back || "#FFFFFF");
+    if (pic && box.tex) {                                  // white paper disappears by multiplying
+      const left = x + (pic.x - box.w / 2) * PT, top = y + (pic.y - (box.h - box.d) / 2) * PT;
+      return el("image", { class: "lbl", href: pic.href, x: X(left), y: Y(top), width: X(pic.pw * PT), height: X(pic.ph * PT),
+        preserveAspectRatio: "none", style: back ? null : "mix-blend-mode:multiply" }, parent);
+    }
+    if (box.tex) box = roughBox(box.src);
+  }
+  const base = y - (box.h - box.d) / 2 * PT, g = el("g", { class: "lbl", style: "fill:" + color }, parent);
+  for (const it of box.items) {
+    const t = el("text", {
+      x: X(x + (it.x - box.w / 2) * PT), y: Y(base + it.y * PT), "font-size": f3(it.size * PT * PX),
+      // text is fitted to TeX's width; a lone math letter is only centred, stretching would distort it
+      ...(it.font === "m" ? { "text-anchor": "middle", transform: "translate(" + f3(it.w / 2 * PT * PX) + ")" }
+        : { textLength: it.w > 0 ? f3(it.w * PT * PX) : null, lengthAdjust: "spacingAndGlyphs" }),
+      "font-weight": it.font === "b" ? "bold" : null, "font-style": it.font === "i" || it.font === "m" ? "italic" : null,
+      style: "font-family:var(" + (it.font === "s" ? "--texmath" : it.font === "raw" ? "--mono" : "--tex") + ")"
+    }, g);
+    t.textContent = it.text;
+  }
+  return g;
+}
+function outline(n, grow, attrs, parent) {
+  const { hw, hh } = halfSize(n), w = hw + grow, h = hh + grow;
+  if (n.shape !== "rectangle") return el("ellipse", { cx: X(n.x), cy: Y(n.y), rx: X(w), ry: X(h), ...attrs }, parent);
+  const r = n.rounded ? Math.min(ROUNDED * PT, w, h) : 0;
+  return el("rect", { x: X(n.x - w), y: Y(n.y + h), width: X(2 * w), height: X(2 * h), rx: r ? X(r) : null, ...attrs }, parent);
+}
+const px = v => f3(v / view.z);        // a length that stays v screen px at any zoom
+const stroke = o => f3(Math.max(lineWidthPt(o) * PT * PX, 0.5 / view.z));   // hairlines stay visible
+
+function renderCanvas() {
+  const active = document.activeElement, focusKey = active && canvas.contains(active) ? active.getAttribute("data-key") : null;
+  canvas.replaceChildren();
+  canvas.setAttribute("data-tool", tool);
+  const defs = el("defs", {}, canvas), step = 5 * PX, tf = "translate(" + f3(view.x) + " " + f3(view.y) + ") scale(" + view.z + ")";
+  for (const [id, size, color] of [["g5", step, "--grid"], ["g10", 2 * step, "--grid-major"]]) {
+    const p = el("pattern", { id, width: size, height: size, patternUnits: "userSpaceOnUse", patternTransform: tf }, defs);
+    el("path", { d: "M" + size + " 0H0V" + size, fill: "none", "stroke-width": px(1), style: "stroke:var(" + color + ")" }, p);
+  }
+  if (view.z >= 0.45) el("rect", { width: "100%", height: "100%", fill: "url(#g5)" }, canvas);
+  el("rect", { width: "100%", height: "100%", fill: "url(#g10)" }, canvas);
+  const axis = { style: "stroke:var(--grid-axis)" };
+  el("line", { x1: view.x, x2: view.x, y1: 0, y2: "100%", ...axis }, canvas);
+  el("line", { y1: view.y, y2: view.y, x1: 0, x2: "100%", ...axis }, canvas);
+
+  const world = el("g", { id: "world", transform: tf }, canvas);
+  for (const n of scene.nodes) {
+    const picked = selNodes.has(n.id);
+    const g = el("g", { class: "node", "data-node": n.id, "data-key": "n:" + n.id, tabindex: 0, role: "button",
+      "aria-pressed": picked, "aria-label": n.shape + " " + n.id + (n.label ? ", " + n.label : "") }, world);
+    outline(n, 0, { class: "hit", fill: "transparent", stroke: "transparent", "stroke-width": px(8) }, g);
+    if (n.draw || n.fill) outline(n, 0, { class: "shape", fill: n.fill || "none", stroke: n.draw || "none", "stroke-width": stroke(n) }, g);
+    else if (!n.label || picked) outline(n, 0, { class: "ghost", "stroke-width": px(1) }, g);
+    if (n.label) drawLabel(layoutLabel(n.label), n.x, n.y, n.textcolor || "#000000", g, n.fill);
+    outline(n, 4 / (PX * view.z), { class: "focus", "stroke-width": px(3) }, g);
+  }
+  scene.edges.forEach((e, k) => {
+    const g = el("g", { class: "edge", "data-edge": k, "data-key": "e:" + k, tabindex: 0, role: "button",
+      "aria-pressed": selEdges.has(k), "aria-label": "edge from " + e.from + " to " + e.to + (e.label ? ", " + e.label : "") }, world);
+    const q = edgeGeometry(e, nodeById(e.from), nodeById(e.to)), color = e.color || "#000000";
+    const full = pathOf(q.curve);
+    el("path", { d: full, class: "focus", "stroke-width": px(9) }, g);
+    if (selEdges.has(k)) el("path", { d: full, class: "halo", "stroke-width": px(6) }, g);
+    el("path", { d: full, fill: "none", stroke: "transparent", "stroke-width": px(14) }, g);
+    el("path", { d: pathOf(q.line), class: "line", fill: "none", stroke: color, "stroke-width": stroke(e),
+      "stroke-dasharray": e.dashed ? f3(3 * PT * PX) : null }, g);
+    for (const tip of q.tips) el("polygon", { class: "tip", points: tip.map(p => X(p.x) + "," + Y(p.y)).join(" "), fill: color }, g);
+    if (q.label) {
+      el("rect", { x: X(q.label.x - q.label.hw), y: Y(q.label.y + q.label.hh), width: X(2 * q.label.hw), height: X(2 * q.label.hh), fill: "transparent" }, g);
+      drawLabel(q.label.box, q.label.x, q.label.y, "#000000", g);
+    }
+  });
+  renderOverlay(world);
+  $("empty").hidden = scene.nodes.length > 0 || !!gesture;
+  $("zreset").textContent = Math.round(view.z * 100) + " %";
+  if (focusKey) {
+    const again = [...canvas.querySelectorAll("[data-key]")].find(e => e.getAttribute("data-key") === focusKey);
+    (again || canvas).focus({ preventScroll: true });
+  }
+}
+function renderOverlay(world) {
+  const g = el("g", {}, world);
+  for (const n of scene.nodes) if (selNodes.has(n.id)) {
+    const { hw, hh } = halfSize(n), pad = 4 / (PX * view.z);
+    el("rect", { class: "sel", x: X(n.x - hw - pad), y: Y(n.y + hh + pad), width: X(2 * (hw + pad)), height: X(2 * (hh + pad)), "stroke-width": px(1.5), style: "stroke-dasharray:" + px(5) + " " + px(4) }, g);
+    if (selNodes.size > 1 || selEdges.size) continue;
+    const spots = [["nw", -1, 1], ["ne", 1, 1], ["sw", -1, -1], ["se", 1, -1]];
+    if (n.shape !== "circle") {
+      if (hw * PX * view.z > 26) spots.push(["n", 0, 1], ["s", 0, -1]);
+      if (hh * PX * view.z > 18) spots.push(["w", -1, 0], ["e", 1, 0]);
+    }
+    for (const [name, sx, sy] of spots) {
+      const cursor = { nw: "nwse", se: "nwse", ne: "nesw", sw: "nesw", n: "ns", s: "ns", e: "ew", w: "ew" }[name];
+      el("rect", { class: "handle", "data-handle": name, x: f3((n.x + sx * (hw + pad)) * PX - 4 / view.z), y: f3(-(n.y + sy * (hh + pad)) * PX - 4 / view.z),
+        width: px(8), height: px(8), rx: px(2), "stroke-width": px(1.5), style: "cursor:" + cursor + "-resize" }, g);
+    }
+  }
+  if (selEdges.size === 1 && !selNodes.size && !(gesture && gesture.type === "end")) {
+    const e = scene.edges[[...selEdges][0]], q = edgeGeometry(e, nodeById(e.from), nodeById(e.to));
+    const dot = (name, p, cls, r) => el("circle", { class: cls, "data-handle": name, cx: X(p.x), cy: Y(p.y), r: px(r), "stroke-width": px(1.5) }, g);
+    dot("bend", q.mid, "handle bend", 6);
+    dot("from", q.curve.p0, "handle end", 5);
+    dot("to", q.curve.p3, "handle end", 5);
+  }
+  for (const l of overlay.guides || []) el("line", { class: "guide", x1: X(l[0]), y1: Y(l[1]), x2: X(l[2]), y2: Y(l[3]), "stroke-width": px(1) }, g);
+  const target = overlay.target && nodeById(overlay.target);
+  if (target) outline(target, 1, { class: "target", "stroke-width": px(2) }, g);
+  if (overlay.link) el("line", { class: "guide", x1: X(overlay.link[0].x), y1: Y(overlay.link[0].y), x2: X(overlay.link[1].x), y2: Y(overlay.link[1].y), "stroke-width": px(1.5), "stroke-dasharray": px(5) + " " + px(4) }, g);
+  if (overlay.box) {
+    const [a, b] = overlay.box, x = Math.min(a.x, b.x), y = Math.max(a.y, b.y), w = Math.abs(a.x - b.x), h = Math.abs(a.y - b.y);
+    const at = { class: "rubber", "stroke-width": px(1.5), style: "stroke-dasharray:" + px(5) + " " + px(4) };
+    if (overlay.round) el("ellipse", { cx: X(x + w / 2), cy: Y(y - h / 2), rx: X(w / 2), ry: X(h / 2), ...at }, g);
+    else el("rect", { x: X(x), y: Y(y), width: X(w), height: X(h), ...at }, g);
+  }
+}
+function render() {
+  selNodes = new Set([...selNodes].filter(id => nodeById(id)));
+  selEdges = new Set([...selEdges].filter(k => k < scene.edges.length));
+  if (pendingFrom && !nodeById(pendingFrom)) pendingFrom = null;
+  renderCanvas();
+  renderInspector();
+  renderCode();
+  $("undo").disabled = !undoStack.length;
+  $("redo").disabled = !redoStack.length;
+  showFile();
+  $("save").disabled = $("new").disabled = !scene.nodes.length;
+  if (!gesture) { autosave(); schedulePreview(); }
+}
+
+/* ---- view ---- */
+function toMm(ev) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (ev.clientX - r.left - view.x) / (view.z * PX), y: -(ev.clientY - r.top - view.y) / (view.z * PX) };
+}
+function zoomAt(factor, cx, cy) {
+  const z = Math.min(6, Math.max(0.1, view.z * factor)), k = z / view.z;
+  view.x = cx - (cx - view.x) * k;
+  view.y = cy - (cy - view.y) * k;
+  view.z = z;
+  renderCanvas();
+}
+function zoomCentre(factor) { zoomAt(factor, canvas.clientWidth / 2, canvas.clientHeight / 2); }
+function sceneBox() {
+  const xs = [], ys = [];
+  const add = (x, y, w, h) => { xs.push(x - w, x + w); ys.push(y - h, y + h); };
+  for (const n of scene.nodes) { const { hw, hh } = halfSize(n); add(n.x, n.y, hw, hh); }
+  for (const e of scene.edges) {
+    const q = edgeGeometry(e, nodeById(e.from), nodeById(e.to));
+    add(q.mid.x, q.mid.y, 0, 0);
+    if (q.label) add(q.label.x, q.label.y, q.label.hw, q.label.hh);
+  }
+  return xs.length ? { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) } : { x0: -40, x1: 40, y0: -30, y1: 30 };
+}
+function fit() {
+  const b = sceneBox(), W = canvas.clientWidth || 800, H = canvas.clientHeight || 600;
+  view.z = Math.min(1.5, Math.max(0.1, Math.min((W - 90) / ((b.x1 - b.x0) * PX), (H - 110) / ((b.y1 - b.y0) * PX))));
+  view.x = W / 2 - (b.x0 + b.x1) / 2 * PX * view.z;
+  view.y = H / 2 + (b.y0 + b.y1) / 2 * PX * view.z;
+  renderCanvas();
+}
+
+/* ===================== gestures ===================== */
+let gesture = null, spaceDown = false;
+const pointers = new Map();
+const snapTo = (v, step) => Math.round(v / step) * step || 0;
+const stepOf = ev => snap && !ev.altKey ? 5 : 1;
+const clampXY = v => Math.max(-XY_MAX, Math.min(XY_MAX, v));
+
+function hitNode(p, except, exact) {          // topmost node under p; small nodes get some tolerance
+  const tol = 5 / (PX * view.z);
+  for (const n of [...scene.nodes].reverse()) {
+    if (n.id === except) continue;
+    const { hw, hh } = halfSize(n), slack = exact && Math.max(hw, hh) > tol ? 0 : tol;   // a dot always gets it
+    const dx = Math.abs(p.x - n.x) / (hw + slack), dy = Math.abs(p.y - n.y) / (hh + slack);
+    if (n.shape === "rectangle" ? dx <= 1 && dy <= 1 : dx * dx + dy * dy <= 1) return n.id;
+  }
+  return null;
+}
+/* Edges are drawn over nodes. Where one crosses a node the node is meant: the
+   edge can be grabbed elsewhere, unless all of it lies on that node (a backdrop). */
+function nodeUnderEdge(p, e) {
+  const id = hitNode(p, null, true), n = id && nodeById(id);
+  if (!n) return null;
+  const { hw, hh } = halfSize(n), inside = q => q.id !== id && Math.abs(q.x - n.x) <= hw && Math.abs(q.y - n.y) <= hh;
+  return inside(nodeById(e.from)) && inside(nodeById(e.to)) ? null : id;
+}
+/* Apply `change` to the scene as it was when the gesture began. */
+function live(change) {
+  const next = JSON.parse(gesture.base);
+  change(next);
+  const problem = problemOf(next);
+  if (!problem) scene = next;
+  gesture.problem = problem;
+  render();
+}
+function startGesture(g, ev) {
+  gesture = { base: JSON.stringify(scene), from: { x: ev.clientX, y: ev.clientY }, moved: false, ...g };
+}
+function endGesture() {
+  const g = gesture;
+  gesture = null;
+  overlay = {};
+  $("readout").hidden = true;
+  canvas.removeAttribute("data-pan");
+  if (g && g.base !== JSON.stringify(scene)) { pushUndo(g.base); lastCommit = { tag: null, time: 0 }; }
+  if (g && g.problem) toast(g.problem);
+  render();
+}
+function cancelGesture() {
+  if (!gesture) return;
+  scene = JSON.parse(gesture.base);
+  gesture.problem = null;
+  endGesture();
+}
+function readout(text, x, y) {
+  const r = $("readout");
+  r.textContent = text;
+  r.hidden = false;
+  r.style.left = view.x + x * PX * view.z + "px";
+  r.style.top = view.y - y * PX * view.z - 12 + "px";
+}
+
+canvas.addEventListener("pointerdown", ev => {
+  if (!$("inline").hidden && !closeInline(true)) return;
+  canvas.focus({ preventScroll: true });          // first: a pending inspector entry is committed now
+  flushCode();
+  pointers.set(ev.pointerId, ev);
+  try { canvas.setPointerCapture(ev.pointerId); } catch (err) { /* pointer already gone */ }
+  if (pointers.size === 2) {                                       // two fingers: pan and zoom
+    cancelGesture();
+    const [a, b] = [...pointers.values()];
+    startGesture({ type: "pinch", d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), mx: (a.clientX + b.clientX) / 2, my: (a.clientY + b.clientY) / 2 }, ev);
+    return;
+  }
+  if (gesture) return;
+  if (ev.button === 1 || (ev.button === 0 && spaceDown)) {
+    ev.preventDefault();
+    startGesture({ type: "pan", vx: view.x, vy: view.y }, ev);
+    canvas.setAttribute("data-pan", "on");
+    return;
+  }
+  if (ev.button !== 0) return;
+  const p = toMm(ev), handle = ev.target.closest("[data-handle]"), step = stepOf(ev);
+  if (handle) {
+    const name = handle.getAttribute("data-handle");
+    if (name === "bend") startGesture({ type: "bend", edge: [...selEdges][0] }, ev);
+    else if (name === "from" || name === "to") startGesture({ type: "end", edge: [...selEdges][0], end: name }, ev);
+    else startGesture({ type: "resize", id: [...selNodes][0], handle: name }, ev);
+    return;
+  }
+  if (tool === "edge") {
+    startGesture({ type: "link", from_: hitNode(p) }, ev);
+    return;
+  }
+  if (tool !== "select") {
+    const at = { x: clampXY(snapTo(p.x, step)), y: clampXY(snapTo(p.y, step)) };
+    startGesture({ type: "create", start: at, cur: at }, ev);
+    return;
+  }
+  const hit = ev.target.closest("[data-node],[data-edge]");
+  const under = !hit ? hitNode(p, null, true) : hit.getAttribute("data-node") || (ev.target.tagName === "path" && nodeUnderEdge(p, scene.edges[hit.getAttribute("data-edge")]));
+  if (under) {
+    const id = under, was = selNodes.has(id);
+    startGesture({ type: "move", id, start: p, toggle: ev.shiftKey && was, narrow: !ev.shiftKey && was }, ev);
+    if (ev.shiftKey) select([...selNodes, id], selEdges);
+    else if (!was) select([id]);
+  } else if (hit) {
+    const k = Number(hit.getAttribute("data-edge")), next = new Set(ev.shiftKey ? selEdges : []);
+    if (ev.shiftKey && next.has(k)) next.delete(k); else next.add(k);
+    select(ev.shiftKey ? selNodes : [], next);
+  } else {
+    startGesture({ type: "marquee", start: p, keepN: ev.shiftKey ? [...selNodes] : [], keepE: ev.shiftKey ? [...selEdges] : [] }, ev);
+  }
+});
+
+canvas.addEventListener("mousedown", ev => ev.preventDefault());   // focus stays on the canvas itself
+canvas.addEventListener("pointermove", ev => {
+  if (pointers.has(ev.pointerId)) pointers.set(ev.pointerId, ev);
+  const g = gesture;
+  if (!g) return;
+  if (!g.moved) {
+    if (g.type !== "pinch" && Math.hypot(ev.clientX - g.from.x, ev.clientY - g.from.y) < 4) return;
+    g.moved = true;
+  }
+  const p = toMm(ev), step = stepOf(ev);
+  if (g.type === "pinch") {
+    if (pointers.size < 2) return;
+    const [a, b] = [...pointers.values()], d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    const mx = (a.clientX + b.clientX) / 2, my = (a.clientY + b.clientY) / 2, r = canvas.getBoundingClientRect();
+    view.x += mx - g.mx; view.y += my - g.my;
+    zoomAt(d / (g.d || 1), mx - r.left, my - r.top);
+    g.d = d; g.mx = mx; g.my = my;
+  } else if (g.type === "pan") {
+    view.x = g.vx + ev.clientX - g.from.x;
+    view.y = g.vy + ev.clientY - g.from.y;
+    renderCanvas();
+  } else if (g.type === "move") moveNodes(g, p, ev);
+  else if (g.type === "create") {
+    g.cur = { x: clampXY(snapTo(p.x, step)), y: clampXY(snapTo(p.y, step)) };
+    if (tool === "circle") {
+      const m = Math.max(Math.abs(g.cur.x - g.start.x), Math.abs(g.cur.y - g.start.y));
+      g.cur = { x: g.start.x + (g.cur.x < g.start.x ? -m : m), y: g.start.y + (g.cur.y < g.start.y ? -m : m) };
+    }
+    overlay = { box: [g.start, g.cur], round: tool === "circle" || tool === "ellipse" };
+    renderCanvas();
+    readout(mmToCm(Math.abs(g.cur.x - g.start.x)) + " × " + mmToCm(Math.abs(g.cur.y - g.start.y)) + " cm", (g.start.x + g.cur.x) / 2, Math.max(g.start.y, g.cur.y));
+  } else if (g.type === "resize") resizeNode(g, p, step);
+  else if (g.type === "bend") {
+    live(s => setOrDrop(s.edges[g.edge], "bend", nearestBend(s, s.edges[g.edge], p, step)));
+    const e = scene.edges[g.edge], m = edgeGeometry(e, nodeById(e.from), nodeById(e.to)).mid;
+    readout(e.bend ? "bend " + (e.bend > 0 ? "left " : "right ") + Math.abs(e.bend) + "°" : "straight", m.x, m.y);
+  } else if (g.type === "end") {
+    const e = scene.edges[g.edge], other = nodeById(e[g.end === "from" ? "to" : "from"]);
+    const id = hitNode(p, other.id);
+    overlay = { target: id, link: [borderPoint(other, p.x - other.x, p.y - other.y), p] };
+    renderCanvas();
+  } else if (g.type === "link") {
+    if (!g.from_) return;
+    const a = nodeById(g.from_);
+    overlay = { target: hitNode(p, g.from_), link: [borderPoint(a, p.x - a.x, p.y - a.y), p] };
+    renderCanvas();
+  } else if (g.type === "marquee") {
+    overlay = { box: [g.start, p] };
+    const x0 = Math.min(g.start.x, p.x), x1 = Math.max(g.start.x, p.x), y0 = Math.min(g.start.y, p.y), y1 = Math.max(g.start.y, p.y);
+    const inside = q => q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1;
+    selNodes = new Set([...g.keepN, ...scene.nodes.filter(inside).map(n => n.id)]);
+    selEdges = new Set([...g.keepE, ...scene.edges.map((e, k) => k).filter(k => {
+      const e = scene.edges[k];
+      return inside(edgeGeometry(e, nodeById(e.from), nodeById(e.to)).mid) && inside(nodeById(e.from)) && inside(nodeById(e.to));
+    })]);
+    renderCanvas();
+  }
+});
+
+function finishPointer(ev) {
+  pointers.delete(ev.pointerId);
+  const g = gesture;
+  if (!g) return;
+  if (ev.type === "pointercancel") { cancelGesture(); return; }
+  if (g.type === "pinch" && pointers.size) return;
+  const p = toMm(ev);
+  if (g.type === "create") { gesture = null; overlay = {}; $("readout").hidden = true; createNode(g); return; }
+  if (g.type === "link") {
+    const target = hitNode(p, g.from_);
+    const pair = g.moved ? [g.from_, target] : [pendingFrom, g.from_];
+    gesture = null; overlay = {};
+    if (pair[0] && pair[1] && pair[0] !== pair[1]) { pendingFrom = null; connect(pair[0], pair[1]); }
+    else {
+      pendingFrom = g.moved ? null : g.from_;
+      if (pendingFrom) { overlay = { target: pendingFrom }; toast("Now click the node the edge should lead to."); }
+      else if (!scene.nodes.length) toast("An edge joins two nodes: draw some shapes first.");
+      renderCanvas();
+    }
+    return;
+  }
+  if (g.type === "end" && g.moved) {
+    const e = scene.edges[g.edge], other = e[g.end === "from" ? "to" : "from"], id = hitNode(p, other);
+    if (id) live(s => { s.edges[g.edge][g.end] = id; });
+  }
+  if (g.type === "move" && !g.moved) {
+    if (g.toggle) selNodes.delete(g.id);
+    else if (g.narrow) { selNodes = new Set([g.id]); selEdges = new Set(); }
+  }
+  if (g.type === "marquee" && !g.moved) { selNodes = new Set(g.keepN); selEdges = new Set(g.keepE); }
+  endGesture();
+}
+canvas.addEventListener("pointerup", finishPointer);
+/* Double click, by hand: every press redraws the SVG, so the browser sees two
+   different elements and never sends `dblclick`. */
+let lastTap = { time: 0, x: 0, y: 0 }, pressAt = null;
+canvas.addEventListener("pointerdown", ev => { pressAt = { x: ev.clientX, y: ev.clientY }; });
+canvas.addEventListener("pointerup", ev => {
+  const near = p => p && Math.hypot(ev.clientX - p.x, ev.clientY - p.y) < (ev.pointerType === "touch" ? 20 : 5);
+  if (!near(pressAt) || ev.shiftKey || ev.button !== 0) return;
+  const twice = near(lastTap) && ev.timeStamp - lastTap.time < 450;
+  lastTap = twice ? { time: 0, x: 0, y: 0 } : { time: ev.timeStamp, x: ev.clientX, y: ev.clientY };
+  if (twice && tool === "select" && selNodes.size + selEdges.size === 1) openInline();
+});
+canvas.addEventListener("pointercancel", finishPointer);
+canvas.addEventListener("wheel", ev => {
+  ev.preventDefault();
+  if (gesture || !$("inline").hidden) return;
+  const r = canvas.getBoundingClientRect(), unit = ev.deltaMode === 1 ? 16 : 1;
+  if (ev.ctrlKey || ev.metaKey) zoomAt(Math.exp(-ev.deltaY * unit * (Math.abs(ev.deltaY) > 40 ? 0.002 : 0.01)), ev.clientX - r.left, ev.clientY - r.top);
+  else {
+    view.x -= (ev.shiftKey ? ev.deltaY : ev.deltaX) * unit;
+    view.y -= (ev.shiftKey ? 0 : ev.deltaY) * unit;
+    renderCanvas();
+  }
+}, { passive: false });
+
+const setOrDrop = (o, field, value) => { if (value) o[field] = value; else delete o[field]; };
+
+function moveNodes(g, p, ev) {
+  const base = JSON.parse(g.base), me = nodeById(g.id, base), step = stepOf(ev);
+  const moving = base.nodes.filter(n => selNodes.has(n.id)), still = base.nodes.filter(n => !selNodes.has(n.id));
+  const raw = { x: me.x + p.x - g.start.x, y: me.y + p.y - g.start.y }, at = {};
+  for (const a of ["x", "y"]) {
+    at[a] = snapTo(raw[a], step);
+    if (ev.altKey) continue;                  // line up with other nodes, on the grid or not
+    const near = still.map(n => n[a]).sort((u, v) => Math.abs(u - raw[a]) - Math.abs(v - raw[a]))[0];
+    if (near !== undefined && Math.abs(near - raw[a]) <= Math.max(6 / (PX * view.z), Math.abs(at[a] - raw[a]))
+        && Math.abs(near - raw[a]) <= 8 / (PX * view.z)) at[a] = near;
+  }
+  const d = {};
+  for (const a of ["x", "y"]) {
+    const lo = Math.min(...moving.map(n => n[a])), hi = Math.max(...moving.map(n => n[a]));
+    d[a] = Math.max(-XY_MAX - lo, Math.min(XY_MAX - hi, at[a] - me[a]));
+  }
+  overlay = {};
+  const now = { ...me, x: me.x + d.x, y: me.y + d.y };
+  overlay.guides = guidesFor(now, still);
+  live(s => s.nodes.forEach(n => { if (selNodes.has(n.id)) { n.x += d.x; n.y += d.y; } }));
+  const shown = nodeById(g.id);
+  readout("(" + mmToCm(shown.x) + ", " + mmToCm(shown.y) + ")", shown.x, shown.y + halfSize(shown).hh);
+}
+function guidesFor(n, others) {
+  const A = halfSize(n), out = [], over = 6 / (PX * view.z) + 1;
+  for (const [axis, half, cross, crossHalf] of [["x", "hw", "y", "hh"], ["y", "hh", "x", "hw"]]) {
+    for (const [mine, theirs] of [[0, 0], [-1, -1], [1, 1], [-1, 1], [1, -1]]) {
+      const at = n[axis] + mine * A[half];
+      const same = others.filter(o => Math.abs(o[axis] + theirs * halfSize(o)[half] - at) < 0.15);
+      if (!same.length) continue;
+      const ends = [n, ...same].flatMap(o => [o[cross] - halfSize(o)[crossHalf], o[cross] + halfSize(o)[crossHalf]]);
+      const lo = Math.min(...ends) - over, hi = Math.max(...ends) + over;
+      out.push(axis === "x" ? [at, lo, at, hi] : [lo, at, hi, at]);
+    }
+  }
+  return out;
+}
+/* The node's centre is its TikZ coordinate, so resizing keeps the centre. A size
+   the label needs anyway is no minimum: the field is dropped. */
+function applySize(n, w, h) {
+  const own = halfSize(n, true), size = v => Math.max(1, Math.min(SIZE_MAX, v));
+  if (w !== undefined) setOrDrop(n, "minw", w > 2 * own.hw ? size(w) : 0);
+  if (h !== undefined) setOrDrop(n, "minh", h > 2 * own.hh ? size(h) : 0);
+}
+function resizeNode(g, p, step) {
+  live(s => {
+    const n = nodeById(g.id, s), pad = 4 / (PX * view.z);
+    let w = snapTo(2 * Math.max(0, Math.abs(p.x - n.x) - pad), step), h = snapTo(2 * Math.max(0, Math.abs(p.y - n.y) - pad), step);
+    if (n.shape === "circle") w = h = Math.max(w, h);
+    applySize(n, /[ew]/.test(g.handle) ? w : undefined, /[ns]/.test(g.handle) ? h : undefined);
+  });
+  const n = nodeById(g.id), { hw, hh } = halfSize(n);
+  readout((2 * hw / 10).toFixed(1) + " × " + (2 * hh / 10).toFixed(1) + " cm" + (n.minw || n.minh ? "" : ", fits label"), n.x, n.y + hh);
+}
+function nearestBend(s, e, p, step) {
+  const a = nodeById(e.from, s), b = nodeById(e.to, s);
+  let best = 0, dist = Infinity;
+  for (let v = -BEND_MAX; v <= BEND_MAX; v += step) {
+    if (v && Math.abs(v) < 4) continue;                    // near zero means straight
+    const m = curvePoint(edgeCurve(a, b, v), 0.5), d = Math.hypot(m.x - p.x, m.y - p.y);
+    if (d < dist - 1e-9) { dist = d; best = v; }
+  }
+  return best;
+}
+function createNode(g) {
+  const click = !g.moved || (Math.abs(g.cur.x - g.start.x) < 2 && Math.abs(g.cur.y - g.start.y) < 2);
+  const shape = tool === "text" ? "rectangle" : tool, [id] = freshIds(scene, 1);
+  const n = { id, shape, x: g.start.x, y: g.start.y };
+  if (tool === "text") n.label = "text"; else n.draw = NAVY;
+  let w = Math.abs(g.cur.x - g.start.x), h = Math.abs(g.cur.y - g.start.y);
+  if (click) [w, h] = { rectangle: [30, 10], circle: [15, 15], ellipse: [30, 15], text: [0, 0] }[tool];
+  else {                                                   // an even size puts the centre on whole mm
+    if (w % 2) w++;
+    if (h % 2) h++;
+    n.x = clampXY(g.start.x + (g.cur.x < g.start.x ? -w : w) / 2);
+    n.y = clampXY(g.start.y + (g.cur.y < g.start.y ? -h : h) / 2);
+    if (tool === "text") w = h = 0;
+  }
+  applySize(n, w, h);
+  setTool("select");
+  if (commitOrToast(s => s.nodes.push(n))) select([id]); else render();
+}
+function connect(from, to) {
+  if (commitOrToast(s => s.edges.push({ from, to, arrow: "->" }))) {
+    setTool("select");
+    select([], [scene.edges.length - 1]);
+  }
+}
+function setTool(t) {
+  tool = t;
+  if (t !== "edge") pendingFrom = null;
+  if (!gesture) overlay = {};
+  for (const b of $("tools").querySelectorAll("[data-tool]")) b.setAttribute("aria-pressed", b.getAttribute("data-tool") === t);
+  canvas.setAttribute("data-tool", t);
+}
+
+/* ---- label editing on the canvas ---- */
+let inlineFor = null;
+function openInline() {
+  const id = [...selNodes][0], k = [...selEdges][0], node = id && nodeById(id), edge = scene.edges[k];
+  if (!node && !edge) return;
+  inlineFor = node ? { id } : { k };
+  const q = node ? node : edgeGeometry(edge, nodeById(edge.from), nodeById(edge.to)), at = node ? node : q.label || q.mid;
+  const box = $("inline"), input = box.querySelector("input");
+  box.style.left = view.x + at.x * PX * view.z + "px";
+  box.style.top = view.y - at.y * PX * view.z + "px";
+  input.value = (node || edge).label || "";
+  box.querySelector(".err").hidden = true;
+  box.hidden = false;
+  input.focus();
+  input.select();
+}
+function closeInline(keep, leaving) {
+  const box = $("inline"), input = box.querySelector("input"), err = box.querySelector(".err");
+  if (box.hidden) return true;
+  if (keep) {
+    const t = inlineFor, problem = commit(s => setOrDrop(t.id ? nodeById(t.id, s) : s.edges[t.k], "label", typedLabel(input.value)));
+    if (problem) { err.textContent = problem; err.hidden = false; if (!leaving) input.focus(); return false; }
+  }
+  box.hidden = true;
+  if (!leaving) canvas.focus({ preventScroll: true });
+  return true;
+}
+$("inline").querySelector("input").addEventListener("keydown", ev => {
+  if (ev.key === "Enter") { ev.preventDefault(); closeInline(true); }
+  else if (ev.key === "Escape") { ev.preventDefault(); closeInline(false); }
+  ev.stopPropagation();
+});
+$("inline").querySelector("input").addEventListener("blur", () => closeInline(true, true));
+// line separators other than \n would survive validation but not a round trip through the code
+const oneLine = s => s.replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]+/g, " ");
+// a bare % # & is never right in a label, so what was typed can only mean the sign itself
+const typedLabel = s => oneLine(s).replace(/\\[^]|[%#&]/g, m => m.length > 1 ? m : "\\" + m);
+
+/* ===================== commands ===================== */
+const picked = s => s.nodes.filter(n => selNodes.has(n.id));
+function removeSelection() {
+  if (!selNodes.size && !selEdges.size) return;
+  const gone = selNodes, edges = selEdges;
+  selNodes = new Set(); selEdges = new Set();
+  commitOrToast(s => {
+    s.edges = s.edges.filter((e, k) => !edges.has(k) && !gone.has(e.from) && !gone.has(e.to));
+    s.nodes = s.nodes.filter(n => !gone.has(n.id));
+  });
+}
+const fragment = () => ({ nodes: clone(picked(scene)), edges: clone(scene.edges.filter(e => selNodes.has(e.from) && selNodes.has(e.to))) });
+function insert(part, shift) {
+  if (!part.nodes.length) return;
+  const ids = freshIds(scene, part.nodes.length), rename = new Map(part.nodes.map((n, k) => [n.id, ids[k]]));
+  const first = scene.edges.length;
+  const ok = commitOrToast(s => {
+    for (const n of part.nodes) s.nodes.push({ ...n, id: rename.get(n.id), x: clampXY(n.x + shift), y: clampXY(n.y - shift) });
+    for (const e of part.edges) s.edges.push({ ...e, from: rename.get(e.from), to: rename.get(e.to) });
+  });
+  if (ok) select(ids, part.edges.map((e, k) => first + k));
+}
+function align(axis, side) {                                // side: -1 low edge, 0 centre, 1 high edge
+  const half = axis === "x" ? "hw" : "hh";
+  commitOrToast(s => {
+    const ns = picked(s), lo = Math.min(...ns.map(n => n[axis] - halfSize(n)[half])), hi = Math.max(...ns.map(n => n[axis] + halfSize(n)[half]));
+    const at = side ? (side < 0 ? lo : hi) : Math.round((lo + hi) / 2);
+    for (const n of ns) n[axis] = clampXY(Math.round(at - side * halfSize(n)[half])) || 0;
+  });
+}
+function distribute(axis) {                                 // equal gaps, outer nodes stay
+  const half = axis === "x" ? "hw" : "hh";
+  commitOrToast(s => {
+    const ns = picked(s).sort((a, b) => a[axis] - b[axis]), size = n => 2 * halfSize(n)[half];
+    const first = ns[0], last = ns[ns.length - 1];
+    const span = last[axis] - first[axis] - size(first) / 2 - size(last) / 2;
+    const gap = (span - ns.slice(1, -1).reduce((v, n) => v + size(n), 0)) / (ns.length - 1);
+    let at = first[axis] + size(first) / 2;
+    for (const n of ns.slice(1, -1)) { at += gap; n[axis] = Math.round(at + size(n) / 2) || 0; at += size(n); }
+  });
+}
+function nudge(dx, dy, tag) {
+  commitOrToast(s => picked(s).forEach(n => { n.x += dx; n.y += dy; }), tag);
+}
+function reorder(front) {
+  commitOrToast(s => {
+    const mine = picked(s), rest = s.nodes.filter(n => !selNodes.has(n.id));
+    s.nodes = front ? rest.concat(mine) : mine.concat(rest);
+  });
+}
+function reverseEdge(e) { [e.from, e.to] = [e.to, e.from]; if (e.bend) e.bend = -e.bend; }
+
+/* ===================== inspector ===================== */
+let inspectorKey = null, fields = [], fieldNo = 0;
+function h(tag, props, ...kids) {                           // text only ever goes in as text nodes
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "class") e.className = v;
+    else if (v !== undefined && v !== null && v !== false) e.setAttribute(k, v === true ? "" : v);
+  }
+  e.append(...kids.filter(k => k !== null && k !== undefined));
+  return e;
+}
+function icon(d) {
+  const s = el("svg", { class: "i", viewBox: "0 0 24 24", "aria-hidden": "true" });
+  el("path", { d }, s);
+  return s;
+}
+function field(caption, controls, opts) {
+  const id = "f" + (++fieldNo), msg = h("div", { class: "msg", id: id + "m", hidden: true });
+  const main = controls[0];
+  if (/^(INPUT|SELECT)$/.test(main.tagName)) { main.id = id; main.setAttribute("aria-describedby", id + "m"); }
+  const cap = h(main.id ? "label" : "span", { for: main.id || null, class: "cap" }, caption);
+  const root = h("div", { class: "f" + (opts && opts.wide ? " wide" : "") }, cap, h("div", { class: "ctl" }, ...controls), msg);
+  root.say = (text, bad) => {
+    msg.textContent = text || "";
+    msg.hidden = !text;
+    msg.className = "msg" + (bad ? " bad" : "");
+    main.setAttribute("aria-invalid", !!(text && bad));
+  };
+  return root;
+}
+/* A text input bound to the scene. `set` returns a problem or null; a rejected
+   entry stays in the box with the reason under it, the scene stays as it was. */
+function textField(caption, o) {
+  const input = h("input", { type: "text", class: o.code ? "code" : "", spellcheck: "false", autocomplete: "off", placeholder: o.placeholder, inputmode: o.step ? "decimal" : null });
+  const root = field(caption, o.unit ? [input, h("span", { class: "unit" }, o.unit)] : [input], o);
+  let bad = false, before = null;
+  input.addEventListener("focus", () => { before = o.get(); });
+  const apply = last => {
+    if (input.value === o.get() && !bad) return;
+    const problem = o.set(input.value);
+    bad = !!problem;
+    if (bad && last && o.live && before !== null) {      // do not leave half of what was typed
+      o.set(before);
+      toast(caption + " not changed: " + problem);
+    }
+    root.say(problem || (o.hint && o.hint()), bad);
+    if (!bad && last) input.value = o.get();
+  };
+  if (o.live) input.addEventListener("input", () => apply(false));
+  input.addEventListener("change", () => apply(true));
+  input.addEventListener("keydown", ev => {
+    if (ev.key === "Enter") apply(true);
+    if (ev.key === "Escape" && bad) { bad = false; root.say(""); input.value = o.get(); ev.stopPropagation(); }
+    if (o.step && (ev.key === "ArrowUp" || ev.key === "ArrowDown")) {
+      ev.preventDefault();
+      o.step((ev.key === "ArrowUp" ? 1 : -1) * (ev.shiftKey ? 5 : 1));
+      input.value = o.get();
+    }
+  });
+  fields.push(() => {
+    if (bad) return;
+    if (document.activeElement !== input) input.value = o.get();
+    root.say(o.hint && o.hint());
+  });
+  return root;
+}
+function lengthField(caption, o) {
+  return textField(caption, {
+    unit: "cm", placeholder: o.placeholder, hint: o.hint,
+    get: () => { const v = o.get(); return v === undefined ? "" : mmToCm(v); },
+    set: text => {
+      if (!text.trim()) return o.optional ? o.set(undefined) : "Enter a position in cm.";
+      let mm;
+      try { mm = cmToMm(text.trim().replace(",", ".").replace(/\s*cm$/, "").replace(/^\+/, "").replace(/^(-?)\./, (_, sign) => sign + "0.")); } catch (err) { return "Use cm with at most one decimal: positions are whole millimetres."; }
+      return o.set(mm);
+    },
+    step: d => { const v = o.get(); const p = o.set((v === undefined ? o.start() : v) + d); if (p) toast(p); }
+  });
+}
+function selectField(caption, options, o) {
+  const s = h("select", { onchange: () => { const p = o.set(s.value); if (p) { root.say(p, true); s.value = o.get(); } else root.say(""); } },
+    ...options.map(([v, t]) => h("option", { value: v }, t)));
+  const root = field(caption, [s], o);
+  fields.push(() => { s.value = o.get(); s.disabled = !!(o.disabled && o.disabled()); });
+  return root;
+}
+function segField(caption, options, o) {
+  const buttons = options.map(([v, name, d]) => h("button", { type: "button", title: name, "aria-label": name, onclick: () => { const p = o.set(v); if (p) toast(p); } }, icon(d)));
+  const root = field(caption, [h("div", { class: "seg", role: "group", "aria-label": caption }, ...buttons)], o);
+  fields.push(() => buttons.forEach((b, k) => b.setAttribute("aria-pressed", options[k][0] === o.get())));
+  return root;
+}
+function checkField(caption, text, o) {
+  const c = h("input", { type: "checkbox", onchange: () => { const p = o.set(c.checked); if (p) toast(p); } });
+  const root = field(caption, [c, h("span", {}, text)], o);
+  fields.push(() => { c.checked = o.get(); c.disabled = !!(o.disabled && o.disabled()); });
+  return root;
+}
+function colourField(caption, o) {
+  const pick = h("input", { type: "color", list: "palette", "aria-label": caption + " colour", oninput: () => { const p = o.set(pick.value.toUpperCase(), "colour" + caption); if (p) toast(p); } });
+  const hex = h("input", { type: "text", class: "code", "aria-label": caption + " colour as #RRGGBB", spellcheck: "false", maxlength: 7, onchange: () => {
+    const v = "#" + hex.value.trim().replace(/^#/, "").toUpperCase();
+    if (/^#[0-9A-F]{6}$/.test(v)) { const p = o.set(v); root.say(p, !!p); } else root.say("Write six hex digits, like #1F3A5F.", true);
+  } });
+  const on = o.optional ? h("input", { type: "checkbox", "aria-label": caption + " on", onchange: () => { const p = o.set(on.checked ? o.start : undefined); if (p) toast(p); } }) : null;
+  const root = field(caption, [on, pick, hex].filter(Boolean), o);
+  fields.push(() => {
+    const v = o.get();
+    if (on) on.checked = v !== undefined;
+    pick.disabled = hex.disabled = o.optional && v === undefined;
+    pick.value = (v || o.dflt || "#FFFFFF").toLowerCase();
+    if (document.activeElement !== hex) hex.value = v || (o.optional ? "" : o.dflt);
+  });
+  return root;
+}
+const action = (text, run, cls) => h("button", { type: "button", class: "btn " + (cls || ""), onclick: run }, text);
+const iconAction = (name, d, run) => h("button", { type: "button", class: "btn icon", title: name, "aria-label": name, onclick: run }, icon(d));
+const WIDTH_OPTIONS = [["ultra thin", "ultra thin"], ["very thin", "very thin"], ["", "thin"], ["semithick", "semithick"], ["thick", "thick"], ["very thick", "very thick"], ["ultra thick", "ultra thick"]];
+const SHAPE_ICONS = [["rectangle", "Rectangle", "M4 6h16v12H4z"], ["circle", "Circle", "M12 4.5a7.5 7.5 0 1 0 .01 0z"], ["ellipse", "Ellipse", "M12 6c5 0 9 2.700 9 6s-4 6-9 6-9-2.700-9-6 4-6 9-6z"]];
+const ARROW_ICONS = [["", "Plain line", "M3 12h18"], ["->", "Arrow at the end", "M3 12h17M15 7l5 5-5 5"], ["<-", "Arrow at the start", "M21 12H4M9 7l-5 5 5 5"], ["<->", "Arrows at both ends", "M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"]];
+
+function labelHint(label) {
+  if (!label) return "";
+  const alien = unprintable(label);
+  if (alien) return "pdfLaTeX has no “" + alien + "”, so this label will not compile. Mathematics goes inside $…$, for example $\\alpha$ or $\\le$.";
+  if (!layoutLabel(label).exact) return "" + (server.tex ? "TeX is setting this label, or cannot set it; " : "Without TeX the canvas shows only the words of this label; ") + "its size here is a guess.";
+  if (/[<>|]/.test(label.replace(/\\.|\$[^$]*\$/g, ""))) return "Outside $…$ TeX's default font prints other signs for < > |.";
+  return "";
+}
+function renderInspector() {
+  const kind = selNodes.size + ":" + selEdges.size, one = selNodes.size + selEdges.size === 1;
+  const key = one ? (selNodes.size ? "n" + [...selNodes][0] : "e" + [...selEdges][0]) : kind + ":" + [...selNodes].join() + "|" + [...selEdges].join();
+  if (key !== inspectorKey) {
+    inspectorKey = key;
+    fields = [];
+    buildInspector();
+  }
+  fields.forEach(f => f());
+}
+function buildInspector() {
+  const box = $("inspector"), nodes = selNodes.size, edges = selEdges.size;
+  box.replaceChildren();
+  box.scrollTop = 0;
+  if (!nodes && !edges) {
+    const k = t => h("kbd", {}, t);
+    box.append(h("h2", {}, "Nothing selected"),
+      h("p", {}, "Click a node or an edge to see all its options here. Shift-click or drag a frame to select several."),
+      h("p", {}, k("Enter"), " edit label  ", k("arrows"), " move 5 mm  ", k("Shift"), " 1 mm  ", k("Ctrl D"), " duplicate  ", k("Space"), " + drag: pan  ", k("Ctrl"), " + wheel: zoom"));
+    return;
+  }
+  const ids = [...selNodes], ks = [...selEdges];
+  const title = nodes + edges === 1 ? (nodes ? "Node" : "Edge") : [nodes && nodes + (nodes > 1 ? " nodes" : " node"), edges && edges + (edges > 1 ? " edges" : " edge")].filter(Boolean).join(", ");
+  box.append(h("h2", {}, title));
+  const grid = h("div", { class: "grid" });
+  if (nodes > 1) {
+    const row = h("div", { class: "actions", style: "margin:0 0 11px", role: "group", "aria-label": "Align and distribute" },
+      iconAction("Align left", "M4 3v18M8 7h12M8 16h7", () => align("x", -1)), iconAction("Align centres", "M12 3v18M6 7h12M8 16h8", () => align("x", 0)), iconAction("Align right", "M20 3v18M4 7h12M9 16h7", () => align("x", 1)),
+      iconAction("Align top", "M3 4h18M7 8v12M16 8v7", () => align("y", 1)), iconAction("Align middles", "M3 12h18M7 6v12M16 8v8", () => align("y", 0)), iconAction("Align bottom", "M3 20h18M7 4v12M16 9v7", () => align("y", -1)));
+    if (nodes > 2) row.append(iconAction("Distribute horizontally", "M4 4v16M20 4v16M10 8h4v8h-4z", () => distribute("x")), iconAction("Distribute vertically", "M4 4h16M4 20h16M8 10h8v4H8z", () => distribute("y")));
+    if (nodes === 2 && !edges) row.append(action("Connect", () => connect(ids[0], ids[1])));
+    box.append(row);
+  }
+  if (nodes) nodeFields(grid, ids, nodes + edges === 1);
+  if (edges && !nodes) edgeFields(grid, ks, edges === 1);
+  box.append(grid);
+  const acts = h("div", { class: "actions" });
+  if (nodes) acts.append(action("Duplicate", () => insert(fragment(), 5)), action("To front", () => reorder(true)), action("To back", () => reorder(false)));
+  if (edges && !nodes) {
+    const each = f => () => { const p = commit(s => ks.forEach(k => f(s.edges[k]))); if (p) toast(p); };
+    acts.append(action("Label on other side", each(e => { reverseEdge(e); if (e.arrow === "->") e.arrow = "<-"; else if (e.arrow === "<-") e.arrow = "->"; })),
+      action("Reverse", each(reverseEdge)));
+  }
+  acts.append(action("Delete", removeSelection, "danger"));
+  box.append(acts);
+}
+/* get/set for one field of all selected objects; the first one is shown */
+function binder(kind, keys) {
+  const find = (s, k) => kind === "node" ? nodeById(k, s) : s.edges[k];
+  const first = () => find(scene, keys[0]) || {};
+  return {
+    first,
+    get: f => first()[f],
+    set: (f, tag) => (v, t) => commit(s => keys.forEach(k => { const o = find(s, k); if (v === undefined || v === "") delete o[f]; else o[f] = v; }), t || tag),
+    change: (fn, tag) => commit(s => keys.forEach(k => fn(find(s, k))), tag)
+  };
+}
+function nodeFields(grid, ids, single) {
+  const b = binder("node", ids);
+  if (single) {
+    let id = ids[0];
+    grid.append(textField("Label", { wide: true, code: true, live: true, placeholder: "TeX, e.g. Compute $\\Delta r$", hint: () => labelHint(b.get("label")),
+      get: () => b.get("label") || "", set: v => b.set("label", "label")(typedLabel(v)) }));
+    grid.append(lengthField("x", { get: () => b.get("x"), set: b.set("x", "x") }), lengthField("y", { get: () => b.get("y"), set: b.set("y", "y") }));
+    const auto = f => () => Math.ceil(2 * halfSize(b.first())[f]);
+    grid.append(lengthField("Min width", { optional: true, placeholder: "fits label", get: () => b.get("minw"), set: b.set("minw", "minw"), start: auto("hw") }),
+      lengthField("Min height", { optional: true, placeholder: "fits label", get: () => b.get("minh"), set: b.set("minh", "minh"), start: auto("hh") }));
+    grid.append(textField("Name", { code: true, get: () => id, set: v => {
+      v = v.trim();
+      if (!/^[a-z][a-z0-9]{0,15}$/.test(v)) return "Up to 16 small letters and digits, starting with a letter.";
+      if (v !== id && nodeById(v)) return "Another node is already called " + v + ".";
+      const old = id;
+      id = v; selNodes = new Set([v]);
+      inspectorKey = "n" + v;
+      ids[0] = v;
+      return commit(s => { nodeById(old, s).id = v; s.edges.forEach(e => { if (e.from === old) e.from = v; if (e.to === old) e.to = v; }); });
+    } }));
+  }
+  grid.append(segField("Shape", SHAPE_ICONS, { get: () => b.get("shape"), set: v => b.change(n => { n.shape = v; if (v !== "rectangle") delete n.rounded; }) }));
+  const pads = [...new Set([0, 1, 2, 5, 8, 12, ...(has(b.first(), "pad") ? [b.first().pad] : [])])].sort((x, y) => x - y);
+  grid.append(selectField("Padding", [["", "normal"], ...pads.map(v => [String(v), v ? v + " pt" : "none"])], { get: () => has(b.first(), "pad") ? String(b.first().pad) : "", set: v => b.set("pad")(v === "" ? undefined : Number(v)) }));
+  grid.append(colourField("Border", { optional: true, start: NAVY, get: () => b.get("draw"), set: (v, tag) => b.change(n => { if (v) n.draw = v; else { delete n.draw; delete n.width; } }, tag) }));
+  grid.append(selectField("Line", WIDTH_OPTIONS, { get: () => b.get("width") || "", disabled: () => !b.get("draw"), set: v => b.change(n => { if (n.draw) setOrDrop(n, "width", v); }) }));
+  grid.append(colourField("Fill", { optional: true, start: "#E6C891", get: () => b.get("fill"), set: b.set("fill") }));
+  grid.append(colourField("Text", { dflt: "#000000", get: () => b.get("textcolor"), set: (v, tag) => b.set("textcolor")(v === "#000000" ? undefined : v, tag) }));
+  grid.append(checkField("Corners", "rounded", { get: () => !!b.get("rounded"), disabled: () => b.get("shape") !== "rectangle", set: v => b.change(n => { if (n.shape === "rectangle") setOrDrop(n, "rounded", v); }) }));
+}
+function edgeFields(grid, ks, single) {
+  const b = binder("edge", ks);
+  if (single) {
+    grid.append(textField("Label", { wide: true, code: true, live: true, placeholder: "TeX, e.g. $f$", hint: () => labelHint(b.get("label")),
+      get: () => b.get("label") || "", set: v => b.set("label", "label")(typedLabel(v)) }));
+    for (const end of ["from", "to"]) {
+      const names = scene.nodes.map(n => [n.id, n.id]);
+      grid.append(selectField(end === "from" ? "From" : "To", names, { get: () => b.get(end), set: b.set(end) }));
+    }
+  }
+  grid.append(segField("Arrow", ARROW_ICONS, { get: () => b.get("arrow") || "", set: b.set("arrow") }));
+  grid.append(selectField("Line", WIDTH_OPTIONS, { get: () => b.get("width") || "", set: b.set("width") }));
+  const range = h("input", { type: "range", min: -90, max: 90, step: 1, "aria-label": "Curvature in degrees, positive bends left",
+    oninput: () => { const p = b.set("bend", "bend")(Number(range.value) || undefined); if (p) { toast(p); range.value = b.get("bend") || 0; } } });
+  const bend = textField("Curve", { get: () => String(b.get("bend") || 0), set: v => {
+    if (!/^\s*[+-]?\d{1,3}\s*$/.test(v)) return "Whole degrees from -90 to 90; 0 is straight.";
+    return b.set("bend", "bend")(Number(v) || undefined);
+  }, unit: "°", step: d => { const p = b.set("bend", "bend")((b.get("bend") || 0) + d || undefined); if (p) toast(p); }, wide: true });
+  bend.querySelector(".ctl").prepend(range);
+  bend.querySelector("input[type=text]").style.width = "58px";
+  bend.querySelector("input[type=text]").style.flex = "none";
+  fields.push(() => { range.value = b.get("bend") || 0; });
+  grid.append(bend);
+  grid.append(colourField("Colour", { dflt: "#000000", get: () => b.get("color"), set: (v, tag) => b.set("color")(v === "#000000" ? undefined : v, tag) }));
+  grid.append(checkField("Dashed", "dashed line", { get: () => !!b.get("dashed"), set: v => b.set("dashed")(v || undefined) }));
+}
+
+/* ===================== code panel ===================== */
+/* `draft` is text in the panel that is not (yet) the canvas: being typed, or
+   not readable. It is never overwritten without the user's say. */
+const code = $("code"), paint = $("paint");
+let draft = null, codeError = null, codeFor = null, codeTimer = 0;
+function renderCode() {
+  const now = JSON.stringify(scene);
+  if (draft === null && now !== codeFor) { code.value = toTikz(scene); codeFor = now; codeTouched = false; }
+  paintCode();
+  const msg = $("codemsg");
+  msg.hidden = !codeError;
+  if (codeError) {
+    msg.querySelector("span").textContent = codeError.text;
+    $("import").hidden = !(server.ok && codeError.foreign);
+    $("import").disabled = !!job;
+  }
+}
+let codeTouched = false, commentsTold = false;
+function objectLines(text) {                  // line -> what it draws
+  let n = 0, e = 0;
+  return text.split("\n").map(l => {
+    const s = strip(l);
+    if (s.startsWith("\\node")) return { node: n++ };
+    if (s.startsWith("\\draw")) return { edge: e++ };
+    return null;
+  });
+}
+const isLinePicked = o => !!o && (o.node !== undefined ? !!scene.nodes[o.node] && selNodes.has(scene.nodes[o.node].id) : selEdges.has(o.edge));
+let shownLine = -1;
+function paintCode() {
+  const text = code.value, map = draft === null ? objectLines(text) : [];
+  let first = -1;
+  paint.replaceChildren(...text.split("\n").map((line, k) => {
+    const on = isLinePicked(map[k]);
+    if (on && first < 0) first = k;
+    const row = h("span", { class: "ln" + (codeError && codeError.line === k + 1 ? " bad" : on ? " hl" : "") });
+    const re = /(\\[^A-Za-z])|(\\(?:begin|end)\{\w+\})|(\\[A-Za-z]+)|(\[[^\]]*\])|(-?\d+(?:\.\d+)?)/g;
+    if (/^\s*%/.test(line)) row.append(h("span", { class: "t-com" }, line));
+    else {
+      let at = 0;
+      for (const m of line.matchAll(re)) {
+        if (m[1]) continue;
+        if (m.index > at) row.append(line.slice(at, m.index));
+        row.append(h("span", { class: m[2] ? "t-env" : m[3] ? "t-cmd" : m[4] ? "t-opt" : "t-num" }, m[0]));
+        at = m.index + m[0].length;
+      }
+      row.append(line.slice(at));
+    }
+    return row;
+  }));
+  if (first >= 0 && first !== shownLine && document.activeElement !== code) {
+    const top = 12 + first * 20;
+    if (top < code.scrollTop + 10 || top > code.scrollTop + code.clientHeight - 40) code.scrollTop = Math.max(0, top - code.clientHeight / 2);
+  }
+  shownLine = first;
+  syncScroll();
+}
+function syncScroll() { paint.scrollTop = code.scrollTop; paint.scrollLeft = code.scrollLeft; }
+code.addEventListener("scroll", syncScroll);
+code.addEventListener("input", () => {
+  codeTouched = true;
+  draft = code.value;
+  codeError = null;
+  clearTimeout(codeTimer);
+  codeTimer = setTimeout(flushCode, 300);
+  renderCode();
+  autosave();
+});
+function flushCode() {
+  clearTimeout(codeTimer);
+  if (draft === null || codeError) return;
+  let next;
+  try { next = fromTikz(draft); } catch (err) {
+    if (err instanceof SceneError) {
+      const p = err.problems[0], m = /^(node|edge)s\[(\d+)\]/.exec(p);
+      const line = m ? objectLines(draft).findIndex(o => o && o[m[1]] === Number(m[2])) + 1 : 0;
+      codeError = { line, text: (line ? "Line " + line + ": " : "") + p.replace(/^\w+\[\d+\][.:]? ?/, "") + ". The canvas stays as it was." };
+    } else if (err instanceof NotOurDialect) {
+      codeError = { line: err.line || 0, foreign: true, text: err.line
+        ? "Line " + err.line + ": " + shorten(err.message) + ". The canvas stays as it was."
+        : "This is not one complete TikZ Studio picture, so the canvas stays as it was." };
+    } else throw err;
+    render();
+    return;
+  }
+  if (!commentsTold && splitLines(draft).some(l => strip(l).startsWith("%") && strip(l) !== HEADER)) {
+    commentsTold = true;
+    toast("Comments are not part of the figure: the next change on the canvas rewrites this code without them.");
+  }
+  draft = null;
+  codeFor = JSON.stringify(next);
+  commit(s => { s.nodes = next.nodes; s.edges = next.edges; }, "code");
+  codeFor = JSON.stringify(scene);
+  render();
+}
+const shorten = s => s.length > 140 ? s.slice(0, 140) + "…" : s;
+function caretToSelection() {
+  if (draft !== null) return;
+  const o = objectLines(code.value)[code.value.slice(0, code.selectionStart).split("\n").length - 1];
+  if (!o || isLinePicked(o)) return;
+  if (o.node !== undefined) select([scene.nodes[o.node].id]); else select([], [o.edge]);
+}
+code.addEventListener("click", caretToSelection);
+code.addEventListener("keyup", ev => { if (/^(Arrow|Page|Home|End)/.test(ev.key)) caretToSelection(); });
+$("discard").addEventListener("click", dropDraft);
+function setDraft(text) {
+  clearTimeout(codeTimer);
+  draft = text; codeError = null; codeFor = null;
+  if (text !== null) code.value = text;
+}
+function dropDraft() {
+  if (draft !== null) { pushUndo(JSON.stringify(scene), draft); lastCommit = { tag: null, time: 0 }; }
+  setDraft(null);
+  render();
+}
+/* A new canvas can arrive at any moment, e.g. from an import: finish what the
+   user is in the middle of, so that nothing refers to the old one. */
+function settle() {
+  cancelGesture();
+  if (!closeInline(true, true)) closeInline(false, true);
+}
+
+/* ===================== files ===================== */
+function download(name, type, text) {
+  const a = h("a", { download: name, href: URL.createObjectURL(new Blob([text], { type })) });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+/* One undo step, which also brings back the text of the code panel. */
+function replaceScene(next, keepText) {
+  const fresh = { version: VERSION, nodes: clone(next.nodes), edges: clone(next.edges) }, problem = problemOf(fresh);
+  if (problem) return problem;
+  settle();
+  const before = JSON.stringify(scene), text = keepText || draft === null ? undefined : draft;
+  if (JSON.stringify(fresh) !== before || text !== undefined) pushUndo(before, text);
+  lastCommit = { tag: null, time: 0 };
+  selNodes = new Set(); selEdges = new Set();
+  scene = fresh;
+  if (!keepText) setDraft(null);
+  render();
+  fit();
+  return null;
+}
+$("tex").addEventListener("click", () => {
+  const t = code.value.replace(/\n?$/, "\n");
+  download("figure.tex", "application/x-tex", /\\documentclass/.test(t) ? t : wrapDocument(t));
+});
+$("copy").addEventListener("click", async () => {
+  let ok = true;
+  try { await navigator.clipboard.writeText(code.value); } catch (err) {
+    code.focus(); code.select();
+    ok = document.execCommand("copy");
+  }
+  $("copy").textContent = ok ? "Copied" : "Press Ctrl+C";
+  setTimeout(() => { $("copy").textContent = "Copy"; }, 1500);
+});
+$("save").addEventListener("click", () => { if (figure) return void saveFile(); flushCode(); download("figure.json", "application/json", JSON.stringify(scene, null, 2) + "\n"); });
+$("open").addEventListener("click", () => $("file").click());
+$("file").addEventListener("change", async () => {
+  const file = $("file").files[0];
+  $("file").value = "";
+  if (!file) return;
+  if (file.size > 5e6) return toast("This file is too large to be a scene.");
+  let next;
+  try { next = JSON.parse(await file.text()); } catch (err) { return toast(file.name + " is not JSON, so nothing was opened."); }
+  const problem = problemOf(next);
+  if (problem) return toast(file.name + " was not opened. " + problem);
+  replaceScene(next);
+});
+$("new").addEventListener("click", () => { replaceScene({ nodes: [], edges: [] }); toast("New sheet. Undo brings the figure back."); });
+/* --- one .tex file on disk (server started with --file) --- */
+let figure = null, loadingFile = false, saving = false;    // figure: { name, base, clean }
+const sceneText = () => JSON.stringify({ nodes: scene.nodes, edges: scene.edges });
+const unsaved = () => !!figure && (draft === null ? sceneText() !== figure.clean : draft !== figure.text);
+function showFile() {
+  if (!figure) return;
+  const u = unsaved();
+  document.title = (u ? "● " : "") + figure.name + " · TikZ Studio";
+  $("save").textContent = (u ? "Save " : "Saved ") + figure.name;
+  $("save").title = "Write the picture back into " + figure.path + " (Ctrl+S)";
+}
+function useFile(f) {                            // make the canvas and the code panel show the file
+  figure = { name: f.name, path: f.path, base: f.base, text: f.text, clean: f.scene ? JSON.stringify({ nodes: f.scene.nodes, edges: f.scene.edges }) : null };
+  if (f.scene) { const p = replaceScene(f.scene); if (p) toast(p); return; }
+  replaceScene({ nodes: [], edges: [] });
+  setDraft(f.text);
+  flushCode();
+}
+async function openFile() {
+  let f;
+  try { f = await api("/api/file"); } catch (err) { return toast(err.message); }
+  let kept = null;
+  loadingFile = true;
+  try {
+    STORE = "tikz-studio.file:" + f.path;
+    try { kept = JSON.parse(localStorage.getItem(STORE)); if (kept) validate(kept.scene); } catch (err) { kept = null; }
+    const work = kept && kept.dirty === true;
+    if (work && kept.base !== f.base) replaceScene(kept.scene);      // reachable by Undo
+    useFile(f);
+    if (!work || kept.base === f.base) undoStack.length = 0;        // nothing before the file
+    if (work && kept.base === f.base) {
+      if (typeof kept.draft === "string") { if (kept.draft !== f.text) { setDraft(kept.draft); flushCode(); } } else replaceScene(kept.scene);
+      if (unsaved()) toast("Your unsaved changes from last time are back.");
+    } else if (work && JSON.stringify({ nodes: kept.scene.nodes, edges: kept.scene.edges }) !== figure.clean && kept.scene.nodes.length)
+      toast(f.name + " was changed elsewhere, so the file is shown. Undo brings back your last version from here.");
+  } finally { loadingFile = false; }
+  saved = null;
+  render();
+}
+async function saveFile(overwrite) {
+  if (saving) return;
+  flushCode();
+  if (draft !== null) return toast("The code panel holds text that is not on the canvas yet, so there is nothing to save. Import it first, or show the canvas code.");
+  const sent = clone(scene), text = sceneText();
+  if (!sent.nodes.length) return toast("The sheet is empty, so the file was left as it is.");
+  saving = true;
+  try {
+    const r = await api("/api/file", { scene: sent, base: figure.base, overwrite: overwrite === true });
+    figure.base = r.base; figure.clean = text;
+    toast(figure.name + " saved." + (r.backup ? " The earlier text is kept in " + r.backup + "." : ""));
+  } catch (err) {
+    saving = false;
+    if (err.kind === "changed") {
+      if (confirm(err.message + "\n\nReplace the picture there with yours? A copy of the other version is kept.")) return saveFile(true);
+      return;
+    }
+    toast("Not saved. " + err.message);
+  } finally { saving = false; render(); }
+}
+async function lookAtFile() {                    // back in this tab: did another program write it?
+  if (!figure || document.hidden || saving || gesture) return;
+  let f;
+  try { f = await api("/api/file"); } catch (err) { return; }
+  if (saving || gesture || f.base === figure.base) return;
+  if (unsaved()) { if (figure.told !== f.base) { figure.told = f.base; toast(f.name + " was changed by another program. Saving will ask before replacing it."); } return; }
+  useFile(f);
+  toast(f.name + " was changed by another program; the new version is shown.");
+}
+document.addEventListener("visibilitychange", lookAtFile);
+window.addEventListener("focus", lookAtFile);
+window.addEventListener("beforeunload", ev => { if (unsaved()) ev.preventDefault(); });
+
+let saved = null, elsewhere = false;
+function autosave() {
+  if (loadingFile) return;
+  const now = JSON.stringify(figure ? { scene, draft, base: figure.base, dirty: unsaved() } : { scene, draft });
+  if (now === saved) return;                      // a mere click must not overwrite another tab's work
+  saved = now; elsewhere = false;
+  try { localStorage.setItem(STORE, now); } catch (err) { /* private window or full: work on without */ }
+}
+window.addEventListener("storage", ev => { if (ev.key === STORE && ev.newValue !== saved) { elsewhere = true; warnTabs(); } });
+document.addEventListener("visibilitychange", warnTabs);
+function warnTabs() {
+  if (elsewhere && !document.hidden) toast("The figure was changed in another tab. Reload to get that version; if you go on here, this one replaces it.");
+}
+function restore() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE));
+    if (!s) return;
+    validate(s.scene);
+    scene = s.scene;
+    if (typeof s.draft === "string") { draft = s.draft; code.value = draft; }
+    saved = JSON.stringify({ scene, draft });
+  } catch (err) { /* nothing usable stored */ }
+}
+
+const EXAMPLES = {
+  flow: {version: 1, nodes: [{id: "start", shape: "rectangle", x: 0, y: 60, minw: 30, minh: 10, draw: "#1F3A5F", fill: "#1F3A5F", textcolor: "#FFFFFF", rounded: true, label: "Start"}, {id: "calc", shape: "rectangle", x: 0, y: 40, minw: 30, minh: 10, draw: "#1F3A5F", label: "Compute $\\Delta r$"}, {id: "valid", shape: "ellipse", x: 0, y: 20, draw: "#B7791F", width: "thick", label: "Valid?"}, {id: "done", shape: "rectangle", x: 0, y: 0, minw: 30, minh: 10, draw: "#B7791F", fill: "#B7791F", textcolor: "#FFFFFF", rounded: true, label: "Done"}, {id: "reject", shape: "rectangle", x: 45, y: 20, draw: "#9B3B2E", textcolor: "#9B3B2E", label: "Reject \\& log"}], edges: [{from: "start", to: "calc", arrow: "->", color: "#40587A"}, {from: "calc", to: "valid", arrow: "->", color: "#40587A"}, {from: "valid", to: "done", arrow: "->", color: "#40587A", label: "yes"}, {from: "valid", to: "reject", arrow: "->", color: "#9B3B2E", label: "no"}, {from: "reject", to: "calc", arrow: "->", dashed: true, bend: -30, label: "retry"}]},
+  diagram: { version: 1, nodes: [
+    { id: "a", shape: "rectangle", x: 0, y: 25, label: "$A$" }, { id: "b", shape: "rectangle", x: 35, y: 25, label: "$B$" }, { id: "c", shape: "rectangle", x: 70, y: 25, label: "$C$" },
+    { id: "a1", shape: "rectangle", x: 0, y: 0, label: "$A'$" }, { id: "b1", shape: "rectangle", x: 35, y: 0, label: "$B'$" }, { id: "c1", shape: "rectangle", x: 70, y: 0, label: "$C'$" }
+  ], edges: [
+    { from: "a", to: "b", arrow: "->", label: "$f$" }, { from: "b", to: "c", arrow: "->", label: "$g$" },
+    { from: "a1", to: "b1", arrow: "->", label: "$f'$" }, { from: "b1", to: "c1", arrow: "->", label: "$g'$" },
+    { from: "a", to: "a1", arrow: "->", label: "$\\alpha$" }, { from: "b", to: "b1", arrow: "->", label: "$\\beta$" }, { from: "c", to: "c1", arrow: "->", label: "$\\gamma$" },
+    { from: "a", to: "c", arrow: "->", bend: 35, dashed: true, label: "$g\\circ f$" }
+  ] },
+  cash: (() => {
+    const nodes = [], edges = [], T = 4;
+    for (let t = 0; t <= T; t++) nodes.push({ id: "t" + t, shape: "circle", x: 25 * t, y: 0, draw: NAVY, fill: t ? NAVY : "#FFFFFF" });
+    for (let t = 0; t <= T; t++) nodes.push({ id: "c" + t, shape: "rectangle", x: 25 * t, y: t ? (t === T ? 30 : 18) : -25, textcolor: t ? NAVY : "#9B3B2E", label: t ? (t === T ? "$C+N$" : "$C$") : "$-P$" });
+    for (let t = 0; t <= T; t++) nodes.push({ id: "y" + t, shape: "rectangle", x: 25 * t, y: t ? -7 : 7, label: "$t_" + t + "$" });
+    for (let t = 1; t <= T; t++) edges.push({ from: "t" + (t - 1), to: "t" + t });
+    for (let t = 0; t <= T; t++) edges.push({ from: "t" + t, to: "c" + t, arrow: "->", color: t ? NAVY : "#9B3B2E", width: "thick" });
+    return { version: 1, nodes, edges };
+  })()
+};
+$("examples").addEventListener("change", () => {
+  const v = $("examples").value;
+  $("examples").value = "";
+  if (has(EXAMPLES, v)) replaceScene(EXAMPLES[v]);
+});
+
+/* ===================== local server: preview and import ===================== */
+var server = { ok: false, tex: false, llm: false, note: "" };
+const START = "python3 -m tikzscene.server";
+async function api(path, body) {
+  let r, data = null;
+  try {
+    r = await fetch(path, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  } catch (err) { throw Object.assign(new Error("The local server does not answer. Is it still running?"), { kind: "offline" }); }
+  try { data = await r.json(); } catch (err) { /* not our server */ }
+  if (r.ok && isObject(data)) return data;
+  const e = isObject(data) && isObject(data.error) ? data.error : {};
+  throw Object.assign(new Error(String(e.message || "The server answered with status " + r.status + ".")), { kind: e.kind || String(r.status), log: typeof e.log === "string" ? e.log : "" });
+}
+async function checkServer() {
+  let hs = null;
+  if (/^https?:$/.test(location.protocol)) { try { hs = await api("/api/health"); } catch (err) { /* working alone is fine */ } }
+  const llm = hs && isObject(hs.llm) ? hs.llm : {}, before = server.ok;
+  Object.assign(server, { ok: !!hs, tex: !!(hs && hs.tex && hs.raster), llm: llm.ok === true });
+  const foot = $("foot");
+  foot.replaceChildren();
+  if (!hs) foot.append("For the TeX preview and AI import, run ", h("code", {}, START), " and open the address it prints.");
+  else if (!server.tex) foot.append("Server connected, but no preview: " + String(hs.tex_message || "pdflatex or pdftoppm is missing."));
+  else if (!server.llm) foot.append("TeX preview and import ready, without a local model.");
+  else foot.append("TeX preview and import ready, with " + String(llm.model || "a local model") + ".");
+  if (hs && hs.file && !figure) await openFile();
+  if (before !== server.ok) { renderCode(); previewKey = null; schedulePreview(); }
+}
+const png = b64 => typeof b64 === "string" && /^[A-Za-z0-9+/=\s]+$/.test(b64) ? "data:image/png;base64," + b64 : null;
+function logExcerpt(log) {                     // the lines TeX users look for: "! ..." and "l.12 ..."
+  const lines = String(log || "").split("\n"), keep = [];
+  lines.forEach((l, k) => { if (l.startsWith("!") || /^l\.\d+/.test(l)) keep.push(l, ...(l.startsWith("l.") ? [lines[k + 1] || ""] : [])); });
+  return (keep.length ? keep : lines.filter(l => l.trim()).slice(-12)).slice(0, 14).join("\n").trim();
+}
+
+let previewKey = null, previewTimer = 0, previewRun = 0;
+const DPI = 200;
+function schedulePreview() {
+  if ($("pane-preview").hidden) return;
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(renderPreview, 500);
+}
+async function renderPreview() {
+  const box = $("preview");
+  if ($("pane-preview").hidden) return;
+  if (!server.ok) {
+    previewKey = null;
+    box.replaceChildren(h("p", {}, "The preview is the picture TeX itself makes. It needs the local server."));
+    return;
+  }
+  if (draft === null && !scene.nodes.length) { previewKey = null; box.replaceChildren(h("p", {}, "Nothing to preview yet.")); return; }
+  const body = draft === null ? { scene, dpi: DPI } : { tikz: draft, dpi: DPI }, key = JSON.stringify(body);
+  if (key === previewKey) return;
+  previewKey = key;
+  const run = ++previewRun, what = draft === null ? "The canvas, typeset by TeX." : "The text in the code panel, typeset by TeX. It is not on the canvas.";
+  box.setAttribute("aria-busy", "true");
+  if (box.querySelector("img")) {                            // its caption is about the old picture
+    box.firstChild.style.opacity = 0.5;
+    box.lastChild.textContent = "Typesetting… Until then, this is the previous picture.";
+  } else box.replaceChildren(h("p", {}, "Typesetting…"));
+  try {
+    const r = await api("/api/render", body);
+    if (run !== previewRun) return;
+    const src = png(r.png);
+    if (!src) throw new Error("The server sent no picture.");
+    box.replaceChildren(h("img", { src, alt: "The figure as TeX prints it", width: Math.round(r.width / DPI * 2.54 * 40) + 16 }), h("p", {}, what));
+  } catch (err) {
+    if (run !== previewRun) return;
+    previewKey = null;
+    box.replaceChildren(h("p", {}, (err.kind === "tex" ? "TeX could not typeset this. " : "") + err.message));
+    if (err.log) box.append(h("pre", { class: "log" }, logExcerpt(err.log)));
+    if (err.kind === "offline") checkServer();
+  } finally { if (run === previewRun) box.removeAttribute("aria-busy"); }
+}
+function showTab(name) {
+  for (const t of ["code", "preview"]) {
+    $("tab-" + t).setAttribute("aria-selected", t === name);
+    $("tab-" + t).tabIndex = t === name ? 0 : -1;
+    $("pane-" + t).hidden = t !== name;
+  }
+  if (name === "preview") renderPreview(); else paintCode();
+}
+for (const t of ["code", "preview"]) {
+  $("tab-" + t).addEventListener("click", () => showTab(t));
+  $("tab-" + t).addEventListener("keydown", ev => {
+    if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+    const other = t === "code" ? "preview" : "code";
+    ev.stopPropagation();
+    showTab(other);
+    $("tab-" + other).focus();
+  });
+}
+
+let job = null;
+function importNote(text, button) {
+  $("importmsg").hidden = !text;
+  $("importmsg").querySelector("span").textContent = text || "";
+  $("importstop").textContent = button || "Close";
+}
+const JOB = "tikz-studio.v2.job";                       // so that a reload does not lose a running import
+function rememberJob(j) {
+  try { if (j) sessionStorage.setItem(JOB, JSON.stringify(j)); else sessionStorage.removeItem(JOB); } catch (err) { /* then it is lost on reload */ }
+}
+$("importstop").addEventListener("click", () => {
+  if (job && job.id) api("/api/import/" + encodeURIComponent(job.id) + "/cancel", {}).catch(() => {});
+  if (job) job.stopped = true;
+  job = null; rememberJob(null); importNote(""); renderCode();
+});
+$("import").addEventListener("click", () => followImport({ source: draft, started: Date.now(), progress: "starting" }));
+function resumeImport() {
+  let j = null;
+  try { j = JSON.parse(sessionStorage.getItem(JOB)); } catch (err) { /* none */ }
+  if (isObject(j) && typeof j.id === "string" && typeof j.source === "string") followImport({ ...j, progress: "still running" });
+}
+async function followImport(mine) {
+  job = mine;
+  const tick = () => { if (job === mine) importNote("Importing: " + mine.progress + " (" + Math.round((Date.now() - mine.started) / 1000) + " s)", "Stop"); };
+  tick();
+  renderCode();
+  const clock = setInterval(tick, 500);
+  try {
+    if (!mine.id) mine.id = (await api("/api/import", { tikz: mine.source })).job;
+    const id = mine.id;
+    if (mine.stopped) return void api("/api/import/" + encodeURIComponent(id) + "/cancel", {}).catch(() => {});
+    rememberJob({ id, source: mine.source, started: mine.started });
+    for (let misses = 0; job === mine;) {
+      await new Promise(done => setTimeout(done, 700));
+      if (job !== mine) return;
+      let s;
+      try { s = await api("/api/import/" + encodeURIComponent(id)); misses = 0; } catch (err) {
+        if (err.kind === "offline" && ++misses < 5) continue;
+        throw err;
+      }
+      if (s.state === "running") { mine.progress = String(s.progress || "working"); continue; }
+      if (s.state === "done" && isObject(s.result)) return finishImport(mine, s.result);
+      throw Object.assign(new Error((s.error && s.error.message) || "The import failed."), { log: s.error && s.error.log });
+    }
+  } catch (err) {
+    if (job !== mine) return;
+    const log = err.log ? " " + logExcerpt(err.log).split("\n")[0] : "";
+    importNote("Import failed, the canvas is unchanged. " + err.message + log);
+  } finally {
+    clearInterval(clock);
+    if (job === mine) { job = null; rememberJob(null); }
+    renderCode();
+  }
+}
+function finishImport(mine, r) {
+  const seconds = Math.round((Date.now() - mine.started) / 1000);
+  const take = text => {
+    const problem = replaceScene(r.scene, draft !== null && draft !== mine.source);     // text typed meanwhile stays
+    importNote(problem ? "The canvas is unchanged. " + problem : text + " Undo brings back the canvas and your text.");
+  };
+  const usable = isObject(r.scene) && !problemOfAny(r.scene);
+  if (r.status === "exact" && usable) take("Exact: this code was already in TikZ Studio's own form. Nothing was guessed.");
+  else if (r.status === "matched" && usable) take("Matched: the import was redrawn with TeX and compared with your original, and the pictures match (" + seconds + " s).");
+  else if (r.status === "approximate" && usable) {
+    importNote("");
+    $("review-text").textContent = (r.message || "Something differs from your original.")
+      + " The overlay marks where the pictures disagree. Nothing changes until you decide.";
+    $("review-shots").replaceChildren(...[["Your original", r.original_png], ["Import result", r.candidate_png], ["Overlay", r.overlay_png]].map(([name, b]) =>
+      h("figure", {}, png(b) ? h("img", { src: png(b), alt: name }) : h("p", {}, "No picture."), h("figcaption", {}, name))));
+    const dialog = $("review");
+    $("accept").onclick = () => { dialog.close(); take("Approximate import, accepted by you."); };
+    const setAside = () => { if ($("importmsg").hidden) importNote("Import set aside. The canvas is unchanged."); };
+    $("reject").onclick = () => { dialog.close(); setAside(); };
+    dialog.onclose = setAside;                              // Escape closes it too
+    settle();
+    dialog.showModal();
+    $("reject").focus();
+  } else if (r.status === "render-only") {
+    importNote("Render only: no editable version came close enough to your picture, so the canvas is unchanged. The preview shows your original.");
+    if (draft === mine.source) showTab("preview");
+  } else importNote("The import returned something unusable, so the canvas is unchanged.");
+}
+function problemOfAny(s) { try { return problemOf(s); } catch (err) { return "unreadable scene"; } }
+
+/* ===================== toolbar and keyboard ===================== */
+$("tools").addEventListener("click", ev => { const b = ev.target.closest("[data-tool]"); if (b) { setTool(b.getAttribute("data-tool")); renderCanvas(); } });
+$("undo").addEventListener("click", undo);
+$("redo").addEventListener("click", redo);
+$("snap").addEventListener("click", () => { snap = !snap; $("snap").setAttribute("aria-pressed", snap); });
+$("zin").addEventListener("click", () => zoomCentre(1.25));
+$("zout").addEventListener("click", () => zoomCentre(0.8));
+$("zreset").addEventListener("click", () => zoomCentre(1 / view.z));
+$("fit").addEventListener("click", fit);
+
+const typing = t => /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !/^(checkbox|button)$/.test(t.type);
+document.addEventListener("keydown", ev => {
+  const t = ev.target, mod = ev.ctrlKey || ev.metaKey, key = ev.key.toLowerCase();
+  if ($("review").open) return;
+  if (mod && key === "s" && figure) {
+    ev.preventDefault();
+    settle();
+    if (document.activeElement && document.activeElement !== code) document.activeElement.blur();   // confirms a half-typed field
+    saveFile();
+    return;
+  }
+  if (mod && (key === "z" || key === "y")) {
+    // while typing, the text box keeps its own undo; otherwise undo the scene
+    if ((t === code && codeTouched) || (typing(t) && t !== code)) return;
+    ev.preventDefault();
+    if (key === "y" || ev.shiftKey) redo(); else undo();
+    return;
+  }
+  if (typing(t)) return;
+  if (mod) {
+    if (key === "d") { ev.preventDefault(); insert(fragment(), 5); }
+    if (key === "a") { ev.preventDefault(); select(scene.nodes.map(n => n.id), scene.edges.map((e, k) => k)); }
+    return;
+  }
+  const arrows = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, 1], arrowdown: [0, -1] }[key];
+  const own = canvas.contains(t) && t.getAttribute("data-key");
+  if (arrows) {
+    if (t.closest("[role=separator],[role=tablist],.preview")) return;
+    if (own && own.startsWith("n:") && !selNodes.has(own.slice(2))) select([own.slice(2)]);
+    if (!selNodes.size) return;
+    ev.preventDefault();
+    const d = ev.shiftKey ? 1 : 5;
+    nudge(arrows[0] * d, arrows[1] * d, ev.repeat ? "nudge" : null);
+    if (!ev.repeat) lastCommit.tag = "nudge";
+  } else if (key === "escape") {
+    if (gesture) cancelGesture(); else { setTool("select"); select(); }
+  } else if (key === "delete" || key === "backspace") { ev.preventDefault(); removeSelection(); }
+  else if ((key === "enter" || key === " ") && own) {
+    ev.preventDefault();
+    const node = own.startsWith("n:"), id = node ? own.slice(2) : Number(own.slice(2)), set = node ? selNodes : selEdges;
+    if (key === "enter" && set.has(id) && selNodes.size + selEdges.size === 1) openInline();
+    else if (ev.shiftKey) { if (set.has(id)) set.delete(id); else set.add(id); render(); }
+    else if (node) select([id]); else select([], [id]);
+  } else if ((key === "enter" || key === "f2") && (t === canvas || t === document.body)) { if (selNodes.size + selEdges.size === 1) { ev.preventDefault(); openInline(); } }
+  else if (key === " " && (t === canvas || t === document.body)) { ev.preventDefault(); spaceDown = true; canvas.setAttribute("data-pan", "ready"); }
+  else if (key === "f") fit();
+  else if (key === "g" && selNodes.size === 2 && !selEdges.size) connect(...selNodes);
+  else {
+    const to = { v: "select", r: "rectangle", c: "circle", e: "ellipse", t: "text", g: "edge" }[key];
+    if (to && !gesture) { setTool(to); renderCanvas(); }
+  }
+});
+document.addEventListener("keyup", ev => { if (ev.key === " ") { spaceDown = false; if (!gesture) canvas.removeAttribute("data-pan"); } });
+window.addEventListener("blur", () => { spaceDown = false; });
+
+let clip = null, pasted = 0;
+document.addEventListener("copy", ev => {
+  if (typing(ev.target) || !selNodes.size || String(getSelection())) return;
+  clip = fragment(); pasted = 0;
+  ev.clipboardData.setData("text/plain", JSON.stringify({ tikzStudio: 1, ...clip }));
+  ev.preventDefault();
+});
+document.addEventListener("cut", ev => {
+  if (typing(ev.target) || !selNodes.size) return;
+  clip = fragment(); pasted = -1;
+  ev.clipboardData.setData("text/plain", JSON.stringify({ tikzStudio: 1, ...clip }));
+  ev.preventDefault();
+  removeSelection();
+});
+document.addEventListener("paste", ev => {
+  if (typing(ev.target)) return;
+  let part = null;
+  try { part = JSON.parse(ev.clipboardData.getData("text/plain")); } catch (err) { /* some other text */ }
+  if (!isObject(part) || part.tikzStudio !== 1) return;
+  const { nodes, edges } = part;
+  if (problemOfAny({ version: 1, nodes, edges })) return toast("The clipboard holds no valid part of a figure.");
+  ev.preventDefault();
+  if (JSON.stringify({ nodes, edges }) !== JSON.stringify(clip)) { clip = { nodes, edges }; pasted = 0; }
+  insert({ nodes, edges }, 5 * ++pasted);
+});
+
+const setSide = w => { document.documentElement.style.setProperty("--side", w + "px"); };
+$("split").addEventListener("pointerdown", ev => { ev.preventDefault(); $("split").setPointerCapture(ev.pointerId); });
+$("split").addEventListener("pointermove", ev => { if ($("split").hasPointerCapture(ev.pointerId)) setSide(Math.round(innerWidth - ev.clientX)); });
+$("split").addEventListener("keydown", ev => {
+  if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+  ev.preventDefault();
+  setSide(document.querySelector("aside").offsetWidth + (ev.key === "ArrowLeft" ? 20 : -20));
+});
+
+/* ===================== start ===================== */
+for (const c of [NAVY, "#40587A", "#B7791F", "#E6C891", "#9B3B2E", "#2F6B4F", "#FFFFFF", "#000000"]) $("palette").append(h("option", { value: c }));
+setTool("select");
+restore();
+saved = saved || JSON.stringify({ scene, draft });          // an untouched sheet is not worth saving
+render();
+flushCode();
+fit();
+resumeImport();
+let sized = [canvas.clientWidth, canvas.clientHeight];
+new ResizeObserver(() => {                     // keep the middle of the figure in the middle
+  const now = [canvas.clientWidth, canvas.clientHeight];
+  view.x += (now[0] - sized[0]) / 2; view.y += (now[1] - sized[1]) / 2;
+  sized = now;
+  renderCanvas();
+}).observe(canvas);
+checkServer();
+window.addEventListener("focus", () => { if (!server.ok) checkServer(); });
+</script>
+</body>
+</html>

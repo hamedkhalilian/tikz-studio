@@ -1,0 +1,10 @@
+% expected: matched -- held out: Markov regimes, bent edges with probabilities
+\begin{tikzpicture}[state/.style={circle, draw, minimum size=1.6cm}, auto, >=Stealth]
+  \node[state, fill=green!15] (low) at (0,0) {low};
+  \node[state, fill=orange!20] (mid) at (4,0) {normal};
+  \node[state, fill=red!20] (high) at (8,0) {stress};
+  \draw[->] (low) to[bend left=30] node {$0.10$} (mid);
+  \draw[->] (mid) to[bend left=30] node {$0.25$} (low);
+  \draw[->] (mid) to[bend left=30] node {$0.05$} (high);
+  \draw[->] (high) to[bend left=30] node {$0.40$} (mid);
+\end{tikzpicture}

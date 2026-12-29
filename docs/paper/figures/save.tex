@@ -1,0 +1,20 @@
+\documentclass[border=3pt]{standalone}
+\usepackage[T1]{fontenc}\usepackage{lmodern,amsmath,tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\definecolor{navy}{HTML}{1F3A5F}\definecolor{amber}{HTML}{B7791F}\definecolor{brick}{HTML}{9B3B2E}\definecolor{leaf}{HTML}{2F6B4F}
+\tikzset{>=Stealth, font=\small, b/.style={draw=navy, thick, rounded corners=2pt, align=center, inner sep=6pt, minimum height=11mm},
+ f/.style={b, fill=navy, text=white}, a/.style={b, draw=amber, fill=amber!10}, r/.style={b, draw=brick, text=brick}, g/.style={b, draw=leaf, fill=leaf!10}, l/.style={font=\footnotesize, align=center, inner sep=2pt}}
+\begin{document}
+\begin{tikzpicture}[node distance=10mm and 14mm]
+\node[b] (o) {Open file:\\remember its\\hash $h_0$};
+\node[b, right=of o] (ed) {Edit};
+\node[b, right=of ed] (sv) {Save: hash the\\file again, $h_1$};
+\node[a, right=16mm of sv] (q) {$h_1 = h_0$?};
+\node[g, right=24mm of q] (w) {Replace only the picture,\\in one atomic step};
+\node[r, below=12mm of q] (ask) {Someone else changed it:\\ask first};
+\node[b, below=12mm of w] (bak) {Keep their version\\as \texttt{.bak}};
+\draw[->] (o)--(ed); \draw[->] (ed)--(sv); \draw[->] (sv)--(q);
+\draw[->] (q)-- node[l,above]{yes} (w); \draw[->] (q)-- node[l,right]{no} (ask);
+\draw[->] (ask)-- node[l,above]{replace} (bak); \draw[->] (bak)--(w);
+\draw[->] (ask) -| node[l,near start,above]{cancel} (ed);
+\end{tikzpicture}\end{document}

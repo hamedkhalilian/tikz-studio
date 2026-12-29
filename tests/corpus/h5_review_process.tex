@@ -1,0 +1,10 @@
+% expected: approximate -- held out: coloured texts on lines; a scene draws edges over nodes, so the gap at "monitor" is lost
+\begin{tikzpicture}[box/.style={draw, fill=gray!10, minimum width=2.8cm, minimum height=0.9cm}, note/.style={font=\small\itshape, text=blue!70!black}]
+  \node[box] (dev) at (0,0) {Development};
+  \node[box] (val) at (6,0) {Validation};
+  \node[box] (use) at (6,-3) {Production};
+  \draw[->] (dev) -- node[above, note] {hand over} (val);
+  \draw[->] (val) -- node[right, note] {approve} (use);
+  \draw[->, red] (val) to[bend left=35] node[below] {reject} (dev);
+  \draw[->, dashed] (use) -- node[fill=white] {monitor} (dev);
+\end{tikzpicture}

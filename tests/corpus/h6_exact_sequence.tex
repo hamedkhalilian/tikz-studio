@@ -1,0 +1,13 @@
+% expected: matched -- held out (added after h1 had been looked at): exact sequence with a connecting map
+\begin{tikzpicture}[>=Stealth, node distance=2.2cm]
+  \node (z) {$0$};
+  \node (a) [right of=z] {$\ker f$};
+  \node (b) [right of=a] {$M_1$};
+  \node (c) [right of=b] {$M_2$};
+  \node (d) [right of=c] {$\mathrm{coker}\, f$};
+  \path[->] (z) edge (a)
+            (a) edge node[above] {$\iota$} (b)
+            (b) edge node[above] {$f$} (c)
+            (c) edge node[above] {$\pi$} (d);
+  \path[->, thick, blue!60] (d) edge[bend left=30] node[below, black] {$\delta$} (a);
+\end{tikzpicture}

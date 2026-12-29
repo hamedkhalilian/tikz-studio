@@ -1,0 +1,11 @@
+% expected: not-matched -- held out: matrix with delimiters and a brace decoration
+\documentclass[tikz]{standalone}
+\usetikzlibrary{matrix, decorations.pathreplacing}
+\begin{document}
+\begin{tikzpicture}
+  \matrix (m) [matrix of math nodes, left delimiter=(, right delimiter=)]
+    { 1 & \rho \\ \rho & 1 \\ };
+  \draw[decorate, decoration={brace, amplitude=5pt}] (-1,1) -- (1,1)
+    node[midway, above=6pt] {correlation};
+\end{tikzpicture}
+\end{document}

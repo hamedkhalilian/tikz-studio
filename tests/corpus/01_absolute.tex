@@ -1,0 +1,9 @@
+% expected: arrowheads -- absolute coordinates, no styles
+\begin{tikzpicture}
+  \node[draw] (data) at (0,0) {Market data};
+  \node[draw] (curve) at (4,0) {Yield curve};
+  \node[draw, circle] (npv) at (4,-2.5) {NPV};
+  \draw[->] (data) -- (curve);
+  \draw[->, thick] (curve) -- (npv);
+  \draw[dashed] (data) -- (npv);
+\end{tikzpicture}

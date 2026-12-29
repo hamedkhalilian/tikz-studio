@@ -1,0 +1,17 @@
+% TikZ Studio v1 -- needs \usetikzlibrary{arrows.meta,shapes.geometric}
+\begin{tikzpicture}[>=Stealth]
+  \definecolor{c1F3A5F}{HTML}{1F3A5F}
+  \definecolor{c40587A}{HTML}{40587A}
+  \definecolor{c9B3B2E}{HTML}{9B3B2E}
+  \definecolor{cB7791F}{HTML}{B7791F}
+  \node[draw=c1F3A5F, fill=c1F3A5F, text=white, rounded corners, minimum width=3cm, minimum height=1cm] (start) at (0,6) {Start};
+  \node[draw=c1F3A5F, minimum width=3cm, minimum height=1cm] (calc) at (0,4) {Compute $\Delta r$};
+  \node[ellipse, draw=cB7791F, thick] (valid) at (0,2) {Valid?};
+  \node[draw=cB7791F, fill=cB7791F, text=white, rounded corners, minimum width=3cm, minimum height=1cm] (done) at (0,0) {Done};
+  \node[draw=c9B3B2E, text=c9B3B2E] (reject) at (4.5,2) {Reject \& log};
+  \draw[->, draw=c40587A] (start) -- (calc);
+  \draw[->, draw=c40587A] (calc) -- (valid);
+  \draw[->, draw=c40587A] (valid) -- node[midway, auto] {yes} (done);
+  \draw[->, draw=c9B3B2E] (valid) -- node[midway, auto] {no} (reject);
+  \draw[->, dashed] (reject) to[bend right=30] node[midway, auto] {retry} (calc);
+\end{tikzpicture}

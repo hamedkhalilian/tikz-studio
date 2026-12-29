@@ -1,0 +1,8 @@
+% expected: arrowheads -- nodes and edges from \foreach
+\begin{tikzpicture}
+  \foreach \i in {0,...,4}
+    \node[circle, draw, fill=green!20, minimum size=1cm] (s\i) at (1.8*\i,0) {$S_{\i}$};
+  \foreach \i [evaluate=\i as \j using int(\i+1)] in {0,...,3}
+    \draw[->] (s\i) -- (s\j);
+  \draw[->] (s0) to[bend left=40] node[above] {$p$} (s2);
+\end{tikzpicture}

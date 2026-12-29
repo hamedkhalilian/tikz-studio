@@ -1,0 +1,15 @@
+\documentclass[tikz,border=4pt]{standalone}
+\usetikzlibrary{arrows.meta,shapes.geometric}
+\begin{document}
+% TikZ Studio v1 -- needs \usetikzlibrary{arrows.meta,shapes.geometric}
+\begin{tikzpicture}[>=Stealth]
+  \definecolor{c000099}{HTML}{000099}
+  \definecolor{cEBEBFF}{HTML}{EBEBFF}
+  \node[draw=c000099, fill=cEBEBFF, rounded corners, minimum width=2.4cm, minimum height=0.9cm] (n0) at (0,0) {Read};
+  \node[draw=c000099, fill=cEBEBFF, rounded corners, minimum width=2.4cm, minimum height=0.9cm] (n1) at (3.6,0) {Measure};
+  \node[draw=c000099, fill=cEBEBFF, rounded corners, minimum width=2.4cm, minimum height=0.9cm] (n2) at (7.2,0) {Compare};
+  \draw[->] (n0) -- (n1);
+  \draw[->] (n1) -- (n2);
+  \draw[->, dashed] (n2) to[bend left=35] node[midway, auto] {retry} (n1);
+\end{tikzpicture}
+\end{document}

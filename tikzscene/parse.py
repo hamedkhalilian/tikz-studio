@@ -1,0 +1,183 @@
+"""D : TikZ -> Scene, for exactly the dialect serialize.py writes.
+
+Anything outside that dialect raises NotOurDialect. In the import pipeline
+this is the fast path: try D first, and only foreign TikZ goes to the LLM.
+"""
+from __future__ import annotations
+
+import re
+
+from .model import (ARROWS, BEGIN, END, NAMED_INV, VERSION, WIDTHS, cm_to_mm,
+                    color_hex, validate)
+from .serialize import wrap_document
+
+
+class NotOurDialect(ValueError):
+    """This TikZ was not written by serialize.to_tikz."""
+
+
+_ID = r"[a-z][a-z0-9]*"
+_NUM = r"-?\d+(?:\.\d+)?"
+_COLOUR_RE = re.compile(r"\\definecolor\{c([0-9A-F]{6})\}\{HTML\}\{([0-9A-F]{6})\}")
+_NODE_RE = re.compile(rf"\\node(?:\[([^\]]*)\])? \(({_ID})\) at \(({_NUM}),({_NUM})\) (?=\{{)")
+_DRAW_RE = re.compile(rf"\\draw(?:\[([^\]]*)\])? \(({_ID})\) (--|to\[bend (left|right)=(\d+)\])")
+_TARGET_RE = re.compile(rf" \(({_ID})\);")
+_EDGE_LABEL = " node[midway, auto] "
+*_OPEN, _CLOSE = wrap_document("").splitlines()
+
+
+def from_tikz(src: str) -> dict:
+    lines = [ln.strip() for ln in src.splitlines()]
+    lines = [ln for ln in lines if ln and not ln.startswith("%")]
+    if lines[:len(_OPEN)] == _OPEN and lines[-1] == _CLOSE:
+        lines = lines[len(_OPEN):-1]                  # the whole .tex file that we write ourselves
+    if len(lines) < 2 or lines[0] != BEGIN or lines[-1] != END:
+        raise NotOurDialect("expected exactly one TikZ Studio tikzpicture")
+    defined, nodes, edges, stage = set(), [], [], 0   # colours, nodes, edges
+    for ln in lines[1:-1]:
+        if ln.startswith("\\definecolor"):
+            _in_order(stage == 0, ln)
+            defined.add(_colour_def(ln))
+        elif ln.startswith("\\node"):
+            _in_order(stage <= 1, ln)
+            stage = 1
+            nodes.append(_node(ln, defined))
+        elif ln.startswith("\\draw"):
+            stage = 2
+            edges.append(_edge(ln, defined))
+        else:
+            raise NotOurDialect(f"unexpected line: {ln}")
+    scene = {"version": VERSION, "nodes": nodes, "edges": edges}
+    validate(scene)            # dialect-shaped but invalid -> SceneError
+    return scene
+
+
+def _in_order(ok, ln):
+    if not ok:
+        raise NotOurDialect(f"out of order (colours, then nodes, then edges): {ln}")
+
+
+def _colour_def(ln):
+    m = _COLOUR_RE.fullmatch(ln)
+    if not m or m.group(1) != m.group(2):
+        raise NotOurDialect(f"unexpected colour definition: {ln}")
+    return "c" + m.group(1)
+
+
+def _hex(name, defined):
+    try:
+        h = color_hex(name)
+    except ValueError as exc:
+        raise NotOurDialect(str(exc)) from None
+    if name not in NAMED_INV and name not in defined:
+        raise NotOurDialect(f"colour {name!r} is used but never defined")
+    return h
+
+
+def _mm(s):
+    try:
+        return cm_to_mm(s)
+    except ValueError as exc:
+        raise NotOurDialect(str(exc)) from None
+
+
+def _length(v):
+    if not v.endswith("cm"):
+        raise NotOurDialect(f"expected a length in cm: {v!r}")
+    return _mm(v[:-2])
+
+
+def _split(opts):
+    return [] if opts is None else [o.strip() for o in opts.split(",")]
+
+
+def _group(s, i):
+    """(content, end) of the balanced {...} that starts at s[i]."""
+    if i >= len(s) or s[i] != "{":
+        raise NotOurDialect("expected '{'")
+    depth, j = 0, i
+    while j < len(s):
+        c = s[j]
+        if c == "\\":
+            j += 2
+            continue
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return s[i + 1:j], j + 1
+        j += 1
+    raise NotOurDialect("unterminated '{'")
+
+
+def _node(ln, defined):
+    m = _NODE_RE.match(ln)
+    if not m:
+        raise NotOurDialect(f"not a TikZ Studio node: {ln}")
+    opts, nid, x, y = m.groups()
+    n = {"id": nid, "shape": "rectangle", "x": _mm(x), "y": _mm(y)}
+    for o in _split(opts):
+        if o in ("circle", "ellipse"):
+            n["shape"] = o
+        elif o == "draw":
+            n["draw"] = "#000000"
+        elif o.startswith("draw="):
+            n["draw"] = _hex(o[5:], defined)
+        elif o.startswith("fill="):
+            n["fill"] = _hex(o[5:], defined)
+        elif o.startswith("text="):
+            n["textcolor"] = _hex(o[5:], defined)
+        elif o in WIDTHS:
+            n["width"] = o
+        elif o == "rounded corners":
+            n["rounded"] = True
+        elif o.startswith("minimum size="):
+            n["minw"] = n["minh"] = _length(o[13:])
+        elif o.startswith("minimum width="):
+            n["minw"] = _length(o[14:])
+        elif o.startswith("minimum height="):
+            n["minh"] = _length(o[15:])
+        elif re.fullmatch(r"inner sep=[0-9]{1,2}pt", o):
+            n["pad"] = int(o[10:-2])
+        else:
+            raise NotOurDialect(f"unknown node option {o!r}")
+    label, j = _group(ln, m.end())
+    if ln[j:] != ";":
+        raise NotOurDialect(f"trailing text after node: {ln[j:]!r}")
+    if label:
+        n["label"] = label
+    return n
+
+
+def _edge(ln, defined):
+    m = _DRAW_RE.match(ln)
+    if not m:
+        raise NotOurDialect(f"not a TikZ Studio edge: {ln}")
+    opts, src, _, side, deg = m.groups()
+    rest, label = ln[m.end():], None
+    if rest.startswith(_EDGE_LABEL):
+        label, j = _group(rest, len(_EDGE_LABEL))
+        if not label:
+            raise NotOurDialect("empty edge label")
+        rest = rest[j:]
+    t = _TARGET_RE.fullmatch(rest)
+    if not t:
+        raise NotOurDialect(f"unexpected edge ending: {rest!r}")
+    e = {"from": src, "to": t.group(1)}
+    if deg is not None:
+        e["bend"] = int(deg) if side == "left" else -int(deg)
+    for o in _split(opts):
+        if o in ARROWS:
+            e["arrow"] = o
+        elif o.startswith("draw="):
+            e["color"] = _hex(o[5:], defined)
+        elif o in WIDTHS:
+            e["width"] = o
+        elif o == "dashed":
+            e["dashed"] = True
+        else:
+            raise NotOurDialect(f"unknown edge option {o!r}")
+    if label is not None:
+        e["label"] = label
+    return e

@@ -1,0 +1,8 @@
+% expected: arrowheads -- several lines of text, fonts, text width
+\begin{tikzpicture}[every node/.style={draw, rounded corners}]
+  \node[align=center] (a) at (0,0) {Cash flow\\model};
+  \node[text width=3cm, align=center] (b) at (5,0) {Discount every flow with its own spot rate};
+  \node[font=\bfseries] (c) at (5,-2.5) {Present value};
+  \draw[->] (a) -- (b);
+  \draw[->] (b) -- (c);
+\end{tikzpicture}
