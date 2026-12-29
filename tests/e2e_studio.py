@@ -353,10 +353,84 @@ def check_multi(s):
     x.fill("2,3")
     x.press("Enter")
     eq(s.node("target")["x"], 23, "decimal comma")
-    x.fill("2.34")
+    x.fill("2.3456")
     x.press("Enter")
-    ok("whole millimetres" in p.locator("#inspector").inner_text(), "finer than 1 mm explained")
+    ok("three decimals" in p.locator("#inspector").inner_text(), "finer than 0.01 mm explained")
     eq(s.node("target")["x"], 23, "and not applied")
+    x.fill("2.346")
+    x.press("Enter")
+    eq(s.node("target")["x"], 23.46, "but 2.346 cm is a place")
+    x.press("ArrowUp")
+    eq(s.node("target")["x"], 24.46, "one step is one mm")
+    ok("at (2.446," in s.code(), "in the code, too")
+    x.fill("2.3")
+    x.press("Enter")
+
+
+def check_widths_ways_loops(s):
+    """Numbers for widths, dashed borders, right angles, loops."""
+    p = s.page
+    box = lambda i, x, y: {"id": i, "shape": "rectangle", "x": x, "y": y, "draw": "#000000", "minw": 20, "minh": 10}
+    s.load({"version": 1, "nodes": [box("a", -40, 20), box("b", 30, -20)], "edges": [{"from": "a", "to": "b", "arrow": "->", "bend": 20, "label": "x", "pos": 30}]})
+    edge = lambda: s.scene()["edges"][0]
+    s.click(-40, 20)
+    width = p.get_by_label("Line width in pt")
+    width.fill("0,65")
+    width.press("Enter")
+    eq(s.node("a")["width"], 0.65, "a width as a number, decimal comma")
+    ok("line width=0.65pt" in s.code(), "in the code")
+    eq(p.locator("#inspector").get_by_label("Line", exact=True).input_value(), "own", "the list says: other")
+    width.fill("0.8")
+    width.press("Enter")
+    eq(s.node("a")["width"], "thick", "a number with a name gets the name")
+    width.fill("0.655")
+    width.press("Enter")
+    ok("two decimals" in p.locator("#inspector").inner_text(), "too fine: explained")
+    width.fill("0.4")
+    width.press("Enter")
+    ok("width" not in s.node("a"), "the default is not stored")
+    p.get_by_label("Style").select_option("dashed")
+    ok(s.node("a")["dashed"] and p.locator("[data-node=a] .shape").get_attribute("stroke-dasharray"), "a dashed border")
+    p.get_by_label("Border on").uncheck()
+    ok(not {"dashed", "draw"} & set(s.node("a")), "no border, no dashes")
+    p.keyboard.press("Escape")
+
+    s.js("select([], [0])")
+    p.get_by_role("button", name="Right angle: across first").click()
+    eq((edge().get("route"), "bend" in edge()), ("-|", False), "a right angle instead of a bend")
+    ok(p.get_by_label("Curvature in degrees, positive bends left").is_disabled(), "which cannot be bent")
+    eq(p.locator(".bend[data-handle]").count(), 0, "so it has no dot for that")
+    ok("(a) -| node[pos=0.3, auto] {x} (b)" in s.code(), "in the code")
+    p.get_by_role("button", name="Reverse").click()
+    eq(edge(), {"from": "b", "to": "a", "arrow": "->", "route": "|-", "label": "x", "pos": 70}, "backwards it is the other angle, on the same way")
+    p.get_by_role("button", name="Straight or bent").click()
+    ok("route" not in edge(), "straight again")
+
+    p.keyboard.press("Escape")
+    s.load({"version": 1, "nodes": [box("a", -40, 20), box("b", 30, -20)], "edges": []})
+    s.click(60, 60)
+    p.keyboard.press("g")
+    at = [s.at(*q) for q in ((-40, 20), (-15, 21), (-5, 20), (-39, 20))]
+    p.mouse.move(*at[0])
+    p.mouse.down()
+    for q in at[1:]:
+        p.mouse.move(*q, steps=4)
+    p.mouse.up()
+    eq(s.scene()["edges"], [{"from": "a", "to": "a", "loop": "right", "arrow": "->"}], "out and back: a loop on that side")
+    ok("to[loop right] (a)" in s.code(), "in the code")
+    p.get_by_role("button", name="Loop below").click()
+    eq(edge()["loop"], "below", "the panel moves it")
+    dot = p.locator(".bend[data-handle]").bounding_box()
+    p.mouse.move(dot["x"] + dot["width"] / 2, dot["y"] + dot["height"] / 2)
+    p.mouse.down()
+    p.mouse.move(*s.at(-40, 50), steps=5)
+    p.mouse.up()
+    eq(edge()["loop"], "above", "and so does its dot")
+    p.get_by_label("To", exact=True).select_option("b")
+    eq(edge(), {"from": "a", "to": "b", "arrow": "->"}, "with another end it is a line")
+    p.get_by_label("To", exact=True).select_option("a")
+    eq(edge()["loop"], "above", "and back")
+    eq(from_tikz(s.code()), s.scene(), "code and canvas agree")
 
 
 def check_untrusted(s):
@@ -895,7 +969,7 @@ def check_tools_and_hints(s):
     n2 = s.node("n2")
     eq((n2["rounded"], n2["minw"], n2["minh"]), (True, 30, 10), "O is the shortcut")
     tool("edge").click()
-    eq(hint.inner_text(), "Drag from one shape to another, or to an empty place", "hint for the arrow")
+    eq(hint.inner_text(), "Drag from one shape to another, or to an empty place; out and back for a loop", "hint for the arrow")
     eq(p.locator("[data-handle]").count(), 0, "no handles while drawing")
     s.drag((5.5, 25), (-35, 25))                      # from the border of the selected box: not a resize
     eq((s.scene()["edges"], s.node("n2")), ([{"from": "n2", "to": "n1", "arrow": "->"}], n2), "arrow from a selected box")
@@ -973,7 +1047,15 @@ def geometry_scenes():
         {"points": [[40, 0], [10, 30], [-30, 25], [-45, -5], [0, -20]], "closed": True, "draw": "#000000", "fill": "#E8EDF4"},
         {"points": [[50, -20], [60, 10], [85, -10], [90, 25]], "tension": 10, "draw": "#000000", "arrow": "<->", "width": "thick"},
         {"points": [[50, 30], [80, 40]], "draw": "#000000", "arrow": "->"}, {"points": [[50, 50], [80, 60]], "draw": "#000000", "arrow": "<->"}, {"points": [[0, 40], [20, 60], [40, 45]], "closed": True, "tension": 0, "fill": "#C0C0C0"}]}
-    return [FIXTURE, free, blob, {"version": 1, "nodes": gems, "edges": places}, {"version": 1, "nodes": shapes, "edges": straight}, {"version": 1, "nodes": shapes, "edges": fan},
+    corners = {"version": 1, "nodes": [n("a", 0, 0, label="A", width=0.65, dashed=True), n("b", 40.5, 20.25, "circle", label="Bxx", width=3), n("c", 80, -15.13, "ellipse", label="Wide", minw=22.22), n("d", 20, -40, "diamond", aspect=20, label="$x$", dash="dotted"),
+                                       {"id": "p", "shape": "point", "x": 60, "y": -30.5}, n("m", 0, 20, "circle", minw=1.41, minh=1.41, pad=0)],
+               "edges": [{"from": a, "to": b, "arrow": w, "route": r, "label": "yes", "label2": "$g$", "pos": t, "width": lw} for a, b, w, r, t, lw in
+                         [("a", "b", "->", "-|", 25, 0.65), ("b", "c", "<->", "|-", 80, 1), ("c", "d", "<-", "-|", 45, "thick"), ("d", "a", "->", "|-", 95, 0.05), ("p", "d", "->", "|-", 70, "thin"), ("m", "p", "<->", "-|", 10, 2)]
+                         for lw in [lw if lw != "thin" else 0.5]]}
+    loops = {"version": 1, "nodes": corners["nodes"], "edges": [{"from": i, "to": i, "arrow": w, "loop": side, "label": "wide", **({"pos": t} if t != 50 else {}), "width": lw} for i, w, side, t, lw in
+             [("a", "->", "above", 50, 0.65), ("a", "<-", "right", 20, "thick"), ("a", "<->", "below", 80, "thick"), ("a", "->", "left", 50, "thick"), ("b", "->", "above", 35, 1.5), ("b", "->", "left", 50, "very thin"),
+              ("c", "->", "right", 50, "thick"), ("c", "<->", "below", 50, "thick"), ("d", "->", "above", 60, "thick"), ("d", "->", "right", 50, "thick"), ("p", "->", "above", 50, "thick"), ("m", "->", "left", 50, "thick")]]}
+    return [corners, loops, FIXTURE, free, blob, {"version": 1, "nodes": gems, "edges": places}, {"version": 1, "nodes": shapes, "edges": straight}, {"version": 1, "nodes": shapes, "edges": fan},
             {"version": 1, "nodes": ring, "edges": spokes},
             {"version": 1, "nodes": [n("p", -30, 0, "circle"), n("q", 30, 1, fill="#C0C0C0", minw=1), n("s", 0, 31, label="$C+N$")],
              "edges": [{"from": "p", "to": "q", "bend": -30}, {"from": "p", "to": "s", "arrow": "->", "label": "up"}, {"from": "q", "to": "s", "arrow": "<-", "bend": 60}]}]
@@ -1064,6 +1146,8 @@ def canvas_geometry(s, scene):
 
 
 def middle(pts):
+    if len(pts) == 3:                                  # a right angle: its corner
+        return pts[1]
     k = (0.125, 0.375, 0.375, 0.125) if len(pts) == 4 else (0.5, 0.5)
     return sum(c * p[0] for c, p in zip(k, pts)), sum(c * p[1] for c, p in zip(k, pts))
 
@@ -1133,10 +1217,10 @@ def main():
             page.on("request", lambda r: problems.append("outside request: " + r.url) if not r.url.startswith((base, "data:", "blob:", "file:")) else None)
             return page
 
-        checks = [check_draw_and_edit, check_edges, check_code, check_pending_input, check_undo, check_multi, check_untrusted,
+        checks = [check_draw_and_edit, check_edges, check_code, check_pending_input, check_undo, check_multi, check_widths_ways_loops, check_untrusted,
                   lambda s: check_import(s, args.shots), check_nothing_is_lost, check_preview, check_persistence, check_keyboard, check_tools_and_hints,
                   check_diamond_label_place_and_overlaps, check_points_and_lines, check_curves, lambda s: check_export(s, args.shots), check_tex_files]
-        names = ["draw, connect, move, resize", "edges: bend and reconnect", "code panel", "typed but not yet confirmed", "undo and redo", "multi-select, align, inspector",
+        names = ["draw, connect, move, resize", "edges: bend and reconnect", "code panel", "typed but not yet confirmed", "undo and redo", "multi-select, align, inspector", "widths, right angles, loops",
                  "untrusted labels", "import: all outcomes", "nothing is lost", "preview and TeX errors", "autosave and files", "keyboard only", "tool names, rounded, locked tools, hints",
                  "diamond, place of a label, overlaps", "points, lines, two texts", "curves", "export as SVG and PNG", "open and download .tex"]
         for name, check in zip(names, checks):

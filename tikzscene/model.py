@@ -8,7 +8,8 @@ both take their encodings from this module, so the two cannot drift apart:
 
 D∘E = id only holds if every meaning has exactly one representation
 (a canonical form). Here that means:
-  * lengths are integer millimetres, TikZ orientation (y up) -- no floats
+  * lengths are millimetres, TikZ orientation (y up), with at most two decimals;
+    8.46 is the double nearest to 8.46, so a comparison with == is exact
   * colours are '#RRGGBB' in upper case
   * optional fields are omitted when they equal the TikZ default
 """
@@ -42,10 +43,16 @@ TIPS = {                                            # absent = Stealth, our defa
     "ring": "Circle[open]",
     "half": "To[left]",
 }
+LINE_WIDTH = {"ultra thin": 0.1, "very thin": 0.2, "thin": 0.4, "semithick": 0.6,
+              "thick": 0.8, "very thick": 1.2, "ultra thick": 1.6}        # pt
+ROUTES = ("-|", "|-")                               # absent = the straight way
+LOOPS = {"above": (105, 75), "right": (15, -15), "below": (285, 255), "left": (195, 165)}   # out, in
 DASHES = ("densely dashed", "dotted", "densely dotted", "dashdotted")   # `dashed` has its own field
 
 XY_MAX = 500       # mm, |x| and |y|: a 1 m canvas, far beyond any page
-SIZE_MAX = 300     # mm, minimum width / height
+SIZE_MIN = 0.1     # mm, minimum width / height
+SIZE_MAX = 300
+WIDTH = (0.05, 20) # pt, a line width that has no name
 BEND_MAX = 90      # degrees
 LABEL_MAX = 400    # characters
 LINE_MAX = 120     # characters in one line of a label; TikZ overflows at some 16000pt
@@ -57,11 +64,11 @@ NAMED = {"#000000": "black", "#FFFFFF": "white"}    # unambiguous in xcolor
 NAMED_INV = {name: hex6 for hex6, name in NAMED.items()}
 
 NODE_KEYS = frozenset({"id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill",
-                       "textcolor", "width", "rounded", "aspect", "label"})
-EDGE_KEYS = frozenset({"from", "to", "arrow", "bend", "color", "width",
+                       "textcolor", "width", "dashed", "dash", "rounded", "aspect", "label"})
+EDGE_KEYS = frozenset({"from", "to", "arrow", "bend", "route", "loop", "color", "width",
                        "dashed", "dash", "double", "starttip", "endtip", "label", "label2", "pos"})
 
-# A smooth line through given places, open or closed; drawn behind the nodes.
+# A line through given places, open or closed; drawn behind the nodes. Tension 0: straight pieces.
 CURVE_KEYS = frozenset({"points", "closed", "tension", "draw", "fill", "width", "dashed", "dash", "arrow", "starttip", "endtip"})
 CURVE_POINTS = 60
 TENSION = (0, 20)  # tenths; absent = 7
@@ -69,7 +76,8 @@ TENSION = (0, 20)  # tenths; absent = 7
 _ID = re.compile(r"[a-z][a-z0-9]{0,15}")
 _HEX = re.compile(r"#[0-9A-F]{6}")
 _CNAME = re.compile(r"c([0-9A-F]{6})")
-_CM = re.compile(r"(-?)([0-9]{1,6})(?:\.([0-9])0*)?")
+_CM = re.compile(r"(-?)([0-9]{1,6})(?:\.([0-9]{1,3})0*)?")
+_PT = re.compile(r"([0-9]{1,6})(?:\.([0-9]{1,2})0*)?")
 # Not only \n breaks a line: str.splitlines() also splits at \v, \f, \x85,
 # U+2028 ..., so such a label would print but not parse back.
 _NOT_IN_LABEL = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]")
@@ -84,21 +92,49 @@ class SceneError(ValueError):
 
 
 # ------------------------------------------------------------------ encodings
-def mm_to_cm(v: int) -> str:
-    """Exact: 238 -> '23.8', 240 -> '24', -5 -> '-0.5'. No floats involved."""
-    q, r = divmod(abs(v), 10)
-    return ("-" if v < 0 else "") + str(q) + (f".{r}" if r else "")
+def _hundredths(v) -> int:
+    return round(abs(v) * 100)
 
 
-def cm_to_mm(s: str) -> int:
-    """Inverse of mm_to_cm. Rejects anything finer than 1 mm.
+def _from_hundredths(h: int):
+    """846 -> 8.46, 800 -> 8. The division rounds correctly: the nearest double."""
+    return h / 100 if h % 100 else h // 100
+
+
+def mm_to_cm(v) -> str:
+    """Exact: 238 -> '23.8', 240 -> '24', -5 -> '-0.5', 8.46 -> '0.846'."""
+    q, r = divmod(_hundredths(v), 1000)
+    return ("-" if v < 0 else "") + str(q) + (f".{r:03d}".rstrip("0") if r else "")
+
+
+def pt_text(v) -> str:
+    """3 -> '3', 0.65 -> '0.65'."""
+    q, r = divmod(_hundredths(v), 100)
+    return str(q) + (f".{r:02d}".rstrip("0") if r else "")
+
+
+def pt_number(s: str):
+    """Inverse of pt_text."""
+    m = _PT.fullmatch(s)
+    if not m:
+        raise ValueError(f"{s!r} is not a number of points with at most two decimals")
+    return _from_hundredths(int(m.group(1)) * 100 + int((m.group(2) or "").ljust(2, "0")))
+
+
+def line_width_pt(o: dict) -> float:
+    w = o.get("width", "thin")
+    return LINE_WIDTH[w] if isinstance(w, str) else w
+
+
+def cm_to_mm(s: str):
+    """Inverse of mm_to_cm. Rejects anything finer than 0.01 mm.
 
     Reads the digits directly: Decimal() would also take '1e999999' (and
     overflow) and silently round very long fractions."""
     m = _CM.fullmatch(s)
     if not m:
-        raise ValueError(f"{s!r} is not a whole number of millimetres, written in cm")
-    v = int(m.group(2)) * 10 + int(m.group(3) or 0)
+        raise ValueError(f"{s!r} is not a length in cm with at most three decimals")
+    v = _from_hundredths(int(m.group(2)) * 1000 + int((m.group(3) or "").ljust(3, "0")))
     return -v if m.group(1) else v
 
 
@@ -159,7 +195,6 @@ PT_PER_MM = 72.27 / 25.4
 _CHAR_PT = 10.5                # widest normal-size glyph ('W') is ~10.3pt
 _SEP_PT = 3.3333               # TikZ inner sep
 _LINE_PT = 12.0                # one line of normal-size text
-_EDGE_PT = 2.0                 # line width + outer sep
 
 
 _BIG = {"Large": 1.44, "LARGE": 1.73, "huge": 2.07, "Huge": 2.49}
@@ -202,7 +237,8 @@ def node_extent_pt(n: dict) -> tuple:
     h = max(h, n.get("minh", 0) * PT_PER_MM)
     if n["shape"] == "circle":
         w = h = max(w, h)
-    return w + _EDGE_PT, h + _EDGE_PT
+    edge = 1.25 * line_width_pt(n)           # line width + outer sep; 2pt for ultra thick
+    return w + edge, h + edge
 
 
 def curve_gap_pt(a: dict, b: dict) -> tuple:
@@ -265,22 +301,21 @@ def _check_node(p, w, n, ids, good):
     if n["shape"] == "point" and len(n) > 4:
         p.append(f"{w}: a point has a name and a place, nothing else")
     for f in ("x", "y"):
-        _int_in(p, f"{w}.{f}", n[f], -XY_MAX, XY_MAX)
+        _num_in(p, f"{w}.{f}", n[f], -XY_MAX, XY_MAX)
     for f in ("minw", "minh"):
         if f in n:
-            _int_in(p, f"{w}.{f}", n[f], 1, SIZE_MAX)
+            _num_in(p, f"{w}.{f}", n[f], SIZE_MIN, SIZE_MAX)
     if "pad" in n:
-        _int_in(p, f"{w}.pad", n["pad"], 0, PAD_MAX)
+        _num_in(p, f"{w}.pad", n["pad"], 0, PAD_MAX)
     for f in ("draw", "fill"):
         if f in n:
             _colour(p, f"{w}.{f}", n[f])
     if "textcolor" in n:
         _colour(p, f"{w}.textcolor", n["textcolor"], default="#000000")
-    if "width" in n:
-        if n["width"] not in WIDTHS:
-            p.append(f"{w}.width: one of {WIDTHS}")
-        if "draw" not in n:
-            p.append(f"{w}.width: needs 'draw' -- no border, nothing to thicken")
+    _check_stroke(p, w, n)
+    for f in ("width", "dashed", "dash"):
+        if f in n and "draw" not in n:
+            p.append(f"{w}.{f}: needs 'draw' -- there is no border")
     if "rounded" in n:
         if n["rounded"] is not True:
             p.append(f"{w}.rounded: store true or omit the field")
@@ -309,8 +344,21 @@ def _check_edge(p, w, e, ids, good):
         elif e[f] not in good:
             ends_ok = False    # node already reported; skip geometry
     if e["from"] == e["to"]:
-        p.append(f"{w}: self-loops are not supported in v1")
         ends_ok = False
+        if "loop" not in e:
+            p.append(f"{w}.loop: a line from a node to itself needs a side: one of {tuple(LOOPS)}")
+        for f in ("bend", "route", "label2"):
+            if f in e:
+                p.append(f"{w}.{f}: not on a loop")
+    elif "loop" in e:
+        p.append(f"{w}.loop: only from a node to itself")
+    if "loop" in e and not (isinstance(e["loop"], str) and e["loop"] in LOOPS):
+        p.append(f"{w}.loop: one of {tuple(LOOPS)}")
+    if "route" in e:
+        if e["route"] not in ROUTES:
+            p.append(f"{w}.route: one of {ROUTES} (omit for the straight way)")
+        if "bend" in e:
+            p.append(f"{w}.route: not together with 'bend'")
     if "arrow" in e and e["arrow"] not in ARROWS:
         p.append(f"{w}.arrow: one of {ARROWS} (omit for a plain line)")
     if "bend" in e:
@@ -348,10 +396,10 @@ def _check_curve(p, w, c):
         p.append(f"{w}.closed: store true or omit the field")
     least = 3 if "closed" in c else 2
     if not (isinstance(c["points"], list) and least <= len(c["points"]) <= CURVE_POINTS
-            and all(isinstance(q, list) and len(q) == 2 and all(_is_int(v) and abs(v) <= XY_MAX for v in q) for q in c["points"])):
-        p.append(f"{w}.points: {least} to {CURVE_POINTS} pairs of whole mm within {XY_MAX}")
+            and all(isinstance(q, list) and len(q) == 2 and all(_is_num(v) and abs(v) <= XY_MAX for v in q) for q in c["points"])):
+        p.append(f"{w}.points: {least} to {CURVE_POINTS} pairs of mm within {XY_MAX}, with at most two decimals")
     if "tension" in c:
-        _int_in(p, f"{w}.tension", c["tension"], *TENSION)
+        _num_in(p, f"{w}.tension", c["tension"], *TENSION)
         if c["tension"] == 7:
             p.append(f"{w}.tension: 7 is the default -- omit the field")
     for f in ("draw", "fill"):
@@ -370,9 +418,13 @@ def _check_curve(p, w, c):
     _check_line(p, w, c)
 
 
-def _check_line(p, w, e):
+def _check_stroke(p, w, e):
+    """What a line, a curve and a border share."""
     if "width" in e and e["width"] not in WIDTHS:
-        p.append(f"{w}.width: one of {WIDTHS}")
+        if not (_is_num(e["width"]) and WIDTH[0] <= e["width"] <= WIDTH[1]):
+            p.append(f"{w}.width: one of {WIDTHS}, or pt from {WIDTH[0]} to {WIDTH[1]} with at most two decimals")
+        elif e["width"] in LINE_WIDTH.values():
+            p.append(f"{w}.width: {e['width']}pt has a name in TikZ -- use it, or omit the field for thin")
     if "dashed" in e and e["dashed"] is not True:
         p.append(f"{w}.dashed: store true or omit the field")
     if "dash" in e:
@@ -380,6 +432,10 @@ def _check_line(p, w, e):
             p.append(f"{w}.dash: one of {DASHES}")
         if "dashed" in e:
             p.append(f"{w}.dash: not together with 'dashed'")
+
+
+def _check_line(p, w, e):
+    _check_stroke(p, w, e)
     if "double" in e:
         if e["double"] is not True:
             p.append(f"{w}.double: store true or omit the field")
@@ -410,6 +466,18 @@ def _fields(p, w, obj, allowed, required):
 
 def _is_int(v):
     return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _is_num(v):
+    """An integer, or a number with one or two decimals. Not 3.0: that is 3."""
+    return _is_int(v) or isinstance(v, float) and abs(v) < 1e6 and v == round(v, 2) and v != int(v)
+
+
+def _num_in(p, w, v, lo, hi):
+    if not _is_num(v):
+        p.append(f"{w}: must be a number with at most two decimals, got {v!r}")
+    elif not lo <= v <= hi:
+        p.append(f"{w}: {v} is outside [{lo}, {hi}]")
 
 
 def _int_in(p, w, v, lo, hi):

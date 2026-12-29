@@ -40,7 +40,18 @@ CASES = [
     ("lone surrogate in label", "semantic", lambda s: s["nodes"][0].update(label="a\ud800")),
     ("dangling edge", "semantic", lambda s: s["edges"].append({"from": "start", "to": "ghost"})),
     ("duplicate id", "semantic", lambda s: s["nodes"][1].update(id="start")),
-    ("self-loop", "semantic", lambda s: s["edges"].append({"from": "calc", "to": "calc"})),
+    ("loop without a side", "semantic", lambda s: s["edges"].append({"from": "calc", "to": "calc"})),
+    ("loop between two nodes", "semantic", lambda s: s["edges"][0].update(loop="above") or s["edges"][0].pop("bend", 0)),
+    ("bent loop", "schema", lambda s: s["edges"].append({"from": "calc", "to": "calc", "loop": "left", "bend": 30})),
+    ("loop to the north", "schema", lambda s: s["edges"].append({"from": "calc", "to": "calc", "loop": "north"})),
+    ("bent right angle", "schema", lambda s: s["edges"][0].update(route="-|", bend=20)),
+    ("named width as a number", "schema", lambda s: s["edges"][0].update(width=0.8)),
+    ("default width as a number", "schema", lambda s: s["edges"][0].update(width=0.4)),
+    ("width too large", "schema", lambda s: s["edges"][0].update(width=21)),
+    ("width with three decimals", "semantic", lambda s: s["edges"][0].update(width=0.655)),
+    ("coordinate with three decimals", "semantic", lambda s: s["nodes"][0].update(x=1.234)),
+    ("dashes without a border", "schema", lambda s: s["nodes"][2].pop("draw") and s["nodes"][2].pop("width", 0) and None or s["nodes"][2].update(dashed=True)),
+    ("two kinds of dashes", "schema", lambda s: s["nodes"][2].update(dashed=True, dash="dotted")),
     ("unbalanced braces", "semantic", lambda s: s["nodes"][0].update(label="a{b")),
     ("unescaped percent", "semantic", lambda s: s["nodes"][0].update(label="50%")),
     ("curve beyond TikZ's reach", "semantic", lambda s: s["nodes"][4].update(x=450)),
@@ -55,7 +66,7 @@ FOREIGN = [
     BEGIN + "\n  \\node (a) at (0,0) {x};\n  \\node (b) at (1,0) {y};\n"
             "  \\draw (a) -- (b) -- (a);\n" + END,
     BEGIN + "\n  \\node[draw=c123456] (a) at (0,0) {x};\n" + END,
-    BEGIN + "\n  \\node (a) at (0.25,0) {x};\n" + END,
+    BEGIN + "\n  \\node (a) at (0.2505,0) {x};\n" + END,
     BEGIN + "\n  \\node[minimum width=1e999999cm] (a) at (0,0) {x};\n" + END,
 ]
 

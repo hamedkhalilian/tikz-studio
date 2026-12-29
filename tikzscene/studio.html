@@ -301,7 +301,7 @@ dialog .actions{justify-content:flex-end;margin:0}
    (from_tikz). Python is the reference; tests/test_js_core.py compares the two.
 
    Known boundary, by design: JSON.parse turns 3.0 (and 1e1) into the number 3,
-   so JavaScript cannot tell it from 3. Python rejects a float coordinate, this
+   so JavaScript cannot tell it from 3. Python rejects such a coordinate, this
    port accepts it -- and writes it back as the integer 3. */
 const VERSION = 1;
 const HEADER = "% TikZ Studio v1 -- needs \\usetikzlibrary{arrows.meta,shapes.geometric}";
@@ -311,17 +311,19 @@ const SHAPES = ["rectangle", "circle", "ellipse", "diamond", "point"];
 const WIDTHS = ["ultra thin", "very thin", "semithick", "thick", "very thick", "ultra thick"];
 const ARROWS = ["->", "<-", "<->"];
 const TIPS = new Map([["to", "To"], ["latex", "Latex"], ["twoheads", "To[] To[]"], ["hookleft", "Hooks[left]"], ["hookright", "Hooks[right]"], ["bar", "Bar"], ["tail", "To[reversed]"], ["triangle", "Triangle[open]"], ["dot", "Circle"], ["ring", "Circle[open]"], ["half", "To[left]"]]);
+const LINE_WIDTH = { "ultra thin": 0.1, "very thin": 0.2, thin: 0.4, semithick: 0.6, thick: 0.8, "very thick": 1.2, "ultra thick": 1.6 };     // pt
+const ROUTES = ["-|", "|-"], LOOPS = { above: [105, 75], right: [15, -15], below: [285, 255], left: [195, 165] };     // out, in
 const DASHES = ["densely dashed", "dotted", "densely dotted", "dashdotted"];
-const XY_MAX = 500, SIZE_MAX = 300, BEND_MAX = 90, LABEL_MAX = 400, LINE_MAX = 120, PAD_MAX = 40, ASPECT = [5, 50], POS = [5, 95];
+const XY_MAX = 500, SIZE_MIN = 0.1, SIZE_MAX = 300, WIDTH = [0.05, 20], BEND_MAX = 90, LABEL_MAX = 400, LINE_MAX = 120, PAD_MAX = 40, ASPECT = [5, 50], POS = [5, 95];
 const NAMED = new Map([["#000000", "black"], ["#FFFFFF", "white"]]);
 const NAMED_INV = new Map([["black", "#000000"], ["white", "#FFFFFF"]]);
 const NODE_KEYS = new Set(["id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill",
-  "textcolor", "width", "rounded", "aspect", "label"]);
-const EDGE_KEYS = new Set(["from", "to", "arrow", "bend", "color", "width", "dashed", "dash", "double", "starttip", "endtip", "label", "label2", "pos"]);
+  "textcolor", "width", "dashed", "dash", "rounded", "aspect", "label"]);
+const EDGE_KEYS = new Set(["from", "to", "arrow", "bend", "route", "loop", "color", "width", "dashed", "dash", "double", "starttip", "endtip", "label", "label2", "pos"]);
 const CURVE_KEYS = new Set(["points", "closed", "tension", "draw", "fill", "width", "dashed", "dash", "arrow", "starttip", "endtip"]);
 const CURVE_POINTS = 60, TENSION = [0, 20];
 const CURVE_LIMIT_PT = 1000, PT_PER_MM = 72.27 / 25.4;
-const CHAR_PT = 10.5, SEP_PT = 3.3333, LINE_PT = 12.0, EDGE_PT = 2.0;
+const CHAR_PT = 10.5, SEP_PT = 3.3333, LINE_PT = 12.0;
 
 class SceneError extends Error {
   constructor(problems) {
@@ -338,6 +340,8 @@ class NotOurDialect extends Error {
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const isObject = v => typeof v === "object" && v !== null && !Array.isArray(v);
 const isInt = v => typeof v === "number" && Number.isInteger(v);
+/* An integer, or a number with one or two decimals. */
+const isNum = v => isInt(v) || typeof v === "number" && Math.abs(v) < 1e6 && Math.round(v * 100) / 100 === v;
 const codePoints = s => Array.from(s).length;            // len(str): not UTF-16 units
 // str.isspace(): has \x1c-\x1f and \x85, has no \ufeff -- unlike trim()
 const PY_WS = "\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
@@ -361,15 +365,23 @@ function asciiDigits(s) {
 }
 
 /* ---- encodings ---- */
-function mmToCm(v) {
-  const a = Math.abs(v), q = Math.floor(a / 10), r = a % 10;
-  return (v < 0 ? "-" : "") + q + (r ? "." + r : "");
+const decimal = (h, digits) => {                          // 846, 3 -> 0.846
+  const one = 10 ** digits, r = h % one;
+  return Math.floor(h / one) + (r ? "." + String(r).padStart(digits, "0").replace(/0+$/, "") : "");
+};
+const mmToCm = v => (v < 0 ? "-" : "") + decimal(Math.round(Math.abs(v) * 100), 3);
+const ptText = v => decimal(Math.round(Math.abs(v) * 100), 2);
+function ptNumber(s) {
+  const m = /^([0-9]{1,6})(?:\.([0-9]{1,2})0*)?$/.exec(s);
+  if (!m) throw new RangeError(quote(s) + " is not a number of points with at most two decimals");
+  return (Number(m[1]) * 100 + Number((m[2] || "").padEnd(2, "0"))) / 100;
 }
+const lineWidthPt = o => typeof o.width === "number" ? o.width : LINE_WIDTH[o.width || "thin"];
 /* Exact, on the digits: no binary float decides whether 0.3 cm is 3 mm. */
 function cmToMm(s) {
-  const m = /^(-?)([0-9]{1,6})(?:\.([0-9])0*)?$/.exec(s);
-  if (!m) throw new RangeError(quote(s) + " is not a whole number of millimetres, written in cm");
-  const v = Number(m[2]) * 10 + Number(m[3] || 0);
+  const m = /^(-?)([0-9]{1,6})(?:\.([0-9]{1,3})0*)?$/.exec(s);
+  if (!m) throw new RangeError(quote(s) + " is not a length in cm with at most three decimals");
+  const v = (Number(m[2]) * 1000 + Number((m[3] || "").padEnd(3, "0"))) / 100;
   return m[1] && v ? -v : v;                              // never -0
 }
 const percent = v => "0." + String(v).padStart(2, "0").replace(/0$/, "");       // 30 -> 0.3, 5 -> 0.05
@@ -421,7 +433,8 @@ function nodeExtentPt(n) {
   w = Math.max(w, (n.minw || 0) * PT_PER_MM);
   h = Math.max(h, (n.minh || 0) * PT_PER_MM);
   if (n.shape === "circle") w = h = Math.max(w, h);
-  return [w + EDGE_PT, h + EDGE_PT];
+  const edge = 1.25 * lineWidthPt(n);                      // line width + outer sep; 2pt for ultra thick
+  return [w + edge, h + edge];
 }
 function curveGapPt(a, b) {
   const [wa, ha] = nodeExtentPt(a), [wb, hb] = nodeExtentPt(b);
@@ -459,15 +472,13 @@ function checkNode(p, w, n, ids, good) {
   const before = p.length;
   if (!SHAPES.includes(n.shape)) p.push(w + ".shape: one of " + SHAPES.join(", "));
   if (n.shape === "point" && Object.keys(n).length > 4) p.push(w + ": a point has a name and a place, nothing else");
-  for (const f of ["x", "y"]) checkInt(p, w + "." + f, n[f], -XY_MAX, XY_MAX);
-  for (const f of ["minw", "minh"]) if (has(n, f)) checkInt(p, w + "." + f, n[f], 1, SIZE_MAX);
-  if (has(n, "pad")) checkInt(p, w + ".pad", n.pad, 0, PAD_MAX);
+  for (const f of ["x", "y"]) checkNum(p, w + "." + f, n[f], -XY_MAX, XY_MAX);
+  for (const f of ["minw", "minh"]) if (has(n, f)) checkNum(p, w + "." + f, n[f], SIZE_MIN, SIZE_MAX);
+  if (has(n, "pad")) checkNum(p, w + ".pad", n.pad, 0, PAD_MAX);
   for (const f of ["draw", "fill"]) if (has(n, f)) checkColour(p, w + "." + f, n[f]);
   if (has(n, "textcolor")) checkColour(p, w + ".textcolor", n.textcolor, "#000000");
-  if (has(n, "width")) {
-    if (!WIDTHS.includes(n.width)) p.push(w + ".width: one of " + WIDTHS.join(", "));
-    if (!has(n, "draw")) p.push(w + ".width: needs 'draw' -- no border, nothing to thicken");
-  }
+  checkStroke(p, w, n);
+  for (const f of ["width", "dashed", "dash"]) if (has(n, f) && !has(n, "draw")) p.push(w + "." + f + ": needs 'draw' -- there is no border");
   if (has(n, "rounded")) {
     if (n.rounded !== true) p.push(w + ".rounded: store true or omit the field");
     if (n.shape !== "rectangle") p.push(w + ".rounded: rectangles only");
@@ -490,8 +501,14 @@ function checkEdge(p, w, e, ids, good) {
     } else if (!good.has(e[f])) endsOk = false;
   }
   if (e.from === e.to) {
-    p.push(w + ": self-loops are not supported in v1");
     endsOk = false;
+    if (!has(e, "loop")) p.push(w + ".loop: a line from a node to itself needs a side: one of " + Object.keys(LOOPS).join(", "));
+    for (const f of ["bend", "route", "label2"]) if (has(e, f)) p.push(w + "." + f + ": not on a loop");
+  } else if (has(e, "loop")) p.push(w + ".loop: only from a node to itself");
+  if (has(e, "loop") && !(typeof e.loop === "string" && has(LOOPS, e.loop))) p.push(w + ".loop: one of " + Object.keys(LOOPS).join(", "));
+  if (has(e, "route")) {
+    if (!ROUTES.includes(e.route)) p.push(w + ".route: one of " + ROUTES.join(", ") + " (omit for the straight way)");
+    if (has(e, "bend")) p.push(w + ".route: not together with 'bend'");
   }
   if (has(e, "arrow") && !ARROWS.includes(e.arrow))
     p.push(w + ".arrow: one of " + ARROWS.join(", ") + " (omit for a plain line)");
@@ -518,13 +535,21 @@ function checkEdge(p, w, e, ids, good) {
     if (!has(e, "label")) p.push(w + ".pos: needs 'label' -- it says where the label sits");
   }
 }
-function checkLine(p, w, e) {
-  if (has(e, "width") && !WIDTHS.includes(e.width)) p.push(w + ".width: one of " + WIDTHS.join(", "));
+/* What a line, a curve and a border share. */
+function checkStroke(p, w, e) {
+  if (has(e, "width") && !WIDTHS.includes(e.width)) {
+    if (!(isNum(e.width) && e.width >= WIDTH[0] && e.width <= WIDTH[1]))
+      p.push(w + ".width: one of " + WIDTHS.join(", ") + ", or pt from " + WIDTH[0] + " to " + WIDTH[1] + " with at most two decimals");
+    else if (Object.values(LINE_WIDTH).includes(e.width)) p.push(w + ".width: " + e.width + "pt has a name in TikZ -- use it, or omit the field for thin");
+  }
   if (has(e, "dashed") && e.dashed !== true) p.push(w + ".dashed: store true or omit the field");
   if (has(e, "dash")) {
     if (!DASHES.includes(e.dash)) p.push(w + ".dash: one of " + DASHES.join(", "));
     if (has(e, "dashed")) p.push(w + ".dash: not together with 'dashed'");
   }
+}
+function checkLine(p, w, e) {
+  checkStroke(p, w, e);
   if (has(e, "double")) {
     if (e.double !== true) p.push(w + ".double: store true or omit the field");
     for (const f of ["dashed", "dash", "starttip", "endtip"]) if (has(e, f)) p.push(w + ".double: not together with '" + f + "'");
@@ -539,10 +564,10 @@ function checkCurve(p, w, c) {
   if (has(c, "closed") && c.closed !== true) p.push(w + ".closed: store true or omit the field");
   const least = has(c, "closed") ? 3 : 2;
   if (!(Array.isArray(c.points) && c.points.length >= least && c.points.length <= CURVE_POINTS
-      && c.points.every(q => Array.isArray(q) && q.length === 2 && q.every(v => isInt(v) && Math.abs(v) <= XY_MAX))))
-    p.push(w + ".points: " + least + " to " + CURVE_POINTS + " pairs of whole mm within " + XY_MAX);
+      && c.points.every(q => Array.isArray(q) && q.length === 2 && q.every(v => isNum(v) && Math.abs(v) <= XY_MAX))))
+    p.push(w + ".points: " + least + " to " + CURVE_POINTS + " pairs of mm within " + XY_MAX + ", with at most two decimals");
   if (has(c, "tension")) {
-    checkInt(p, w + ".tension", c.tension, ...TENSION);
+    checkNum(p, w + ".tension", c.tension, ...TENSION);
     if (c.tension === 7) p.push(w + ".tension: 7 is the default -- omit the field");
   }
   for (const f of ["draw", "fill"]) if (has(c, f)) checkColour(p, w + "." + f, c[f]);
@@ -561,6 +586,10 @@ function checkFields(p, w, obj, allowed, required) {
   const missing = required.filter(f => !has(obj, f));
   if (missing.length) { p.push(w + ": missing " + missing.join(", ")); return false; }
   return true;
+}
+function checkNum(p, w, v, lo, hi) {
+  if (!isNum(v)) p.push(w + ": must be a number with at most two decimals, got " + quote(v));
+  else if (v < lo || v > hi) p.push(w + ": " + v + " is outside [" + lo + ", " + hi + "]");
 }
 function checkInt(p, w, v, lo, hi) {
   if (!isInt(v)) p.push(w + ": must be a JSON integer, got " + quote(v));
@@ -598,6 +627,8 @@ function toTikz(scene) {
     ...scene.edges.map(e => "  " + edgeTikz(e, pointIds(scene.nodes))),
     END].join("\n") + "\n";
 }
+const strokeTikz = o => [...(has(o, "width") ? [typeof o.width === "number" ? "line width=" + ptText(o.width) + "pt" : o.width] : []),
+  ...(o.dashed ? ["dashed"] : []), ...(has(o, "dash") ? [o.dash] : [])];
 const bracket = opts => opts.length ? "[" + opts.join(", ") + "]" : "";
 const pointIds = nodes => new Set(nodes.filter(n => n.shape === "point").map(n => n.id));
 /* Lines that meet in a point: round ends close the corner between them. */
@@ -610,14 +641,14 @@ function nodeTikz(n) {
   if (has(n, "draw")) o.push(n.draw === "#000000" ? "draw" : "draw=" + colorName(n.draw));
   if (has(n, "fill")) o.push("fill=" + colorName(n.fill));
   if (has(n, "textcolor")) o.push("text=" + colorName(n.textcolor));
-  if (has(n, "width")) o.push(n.width);
+  o.push(...strokeTikz(n));
   if (n.rounded) o.push("rounded corners");
   if (has(n, "minw") && n.minw === n.minh) o.push("minimum size=" + mmToCm(n.minw) + "cm");
   else {
     if (has(n, "minw")) o.push("minimum width=" + mmToCm(n.minw) + "cm");
     if (has(n, "minh")) o.push("minimum height=" + mmToCm(n.minh) + "cm");
   }
-  if (has(n, "pad")) o.push("inner sep=" + n.pad + "pt");
+  if (has(n, "pad")) o.push("inner sep=" + ptText(n.pad) + "pt");
   return "\\node" + bracket(o) + " (" + n.id + ") at (" + mmToCm(n.x) + "," + mmToCm(n.y) + ") {"
     + (n.label || "") + "};";
 }
@@ -625,11 +656,11 @@ function curveTikz(c) {
   const o = has(c, "arrow") ? [tipsTikz(c)] : [];
   if (has(c, "draw") && c.draw !== "#000000") o.push("draw=" + colorName(c.draw));
   if (has(c, "fill")) o.push("fill=" + colorName(c.fill));
-  if (has(c, "width")) o.push(c.width);
-  if (c.dashed) o.push("dashed");
-  if (has(c, "dash")) o.push(c.dash);
-  return "\\" + (has(c, "draw") ? "draw" : "fill") + bracket(o) + " plot[smooth" + (c.closed ? " cycle" : "") + ", tension=" + mmToCm(has(c, "tension") ? c.tension : 7)
-    + "] coordinates {" + c.points.map(([x, y]) => "(" + mmToCm(x) + "," + mmToCm(y) + ")").join(" ") + "};";
+  o.push(...strokeTikz(c));
+  const verb = "\\" + (has(c, "draw") ? "draw" : "fill") + bracket(o), points = c.points.map(([x, y]) => "(" + mmToCm(x) + "," + mmToCm(y) + ")");
+  if (c.tension === 0) return verb + " " + points.concat(c.closed ? ["cycle"] : []).join(" -- ") + ";";
+  return verb + " plot[smooth" + (c.closed ? " cycle" : "") + ", tension=" + mmToCm(has(c, "tension") ? c.tension : 7)
+    + "] coordinates {" + points.join(" ") + "};";
 }
 function tipsTikz(e) {
   if (!e.double && !has(e, "starttip") && !has(e, "endtip")) return e.arrow;
@@ -640,12 +671,10 @@ function edgeTikz(e, points) {
   const o = [];
   if (has(e, "arrow")) o.push(tipsTikz(e));
   if (has(e, "color")) o.push("draw=" + colorName(e.color));
-  if (has(e, "width")) o.push(e.width);
-  if (e.dashed) o.push("dashed");
-  if (has(e, "dash")) o.push(e.dash);
+  o.push(...strokeTikz(e));
   if (e.double) o.push("double");
   if (roundEnds(e, points)) o.push("line cap=round");
-  const conn = !has(e, "bend") ? "--" : e.bend > 0 ? "to[bend left=" + e.bend + "]" : "to[bend right=" + -e.bend + "]";
+  const conn = has(e, "loop") ? "to[loop " + e.loop + "]" : !has(e, "bend") ? e.route || "--" : e.bend > 0 ? "to[bend left=" + e.bend + "]" : "to[bend right=" + -e.bend + "]";
   const where = has(e, "pos") ? "pos=" + percent(e.pos) : "midway";
   const label = (has(e, "label") ? " node[" + where + ", auto] {" + e.label + "}" : "")
     + (has(e, "label2") ? " node[" + where + ", auto, swap] {" + e.label2 + "}" : "");
@@ -659,9 +688,11 @@ function wrapDocument(tikz) {
 /* ---- D: TikZ -> Scene, our own dialect only ---- */
 const COLOUR_RE = /^\\definecolor\{c([0-9A-F]{6})\}\{HTML\}\{([0-9A-F]{6})\}$/;
 const NODE_RE = /^\\node(?:\[([^\]]*)\])? \(([a-z][a-z0-9]*)\) at \((-?\p{Nd}+(?:\.\p{Nd}+)?),(-?\p{Nd}+(?:\.\p{Nd}+)?)\) (?=\{)/u;
-const DRAW_RE = /^\\draw(?:\[((?:[^\]{}]|\{[^{}]*\})*)\])? \(([a-z][a-z0-9]*)\) (?:--|to\[bend (left|right)=(\p{Nd}+)\])/u;
+const DRAW_RE = /^\\draw(?:\[((?:[^\]{}]|\{[^{}]*\})*)\])? \(([a-z][a-z0-9]*)\) (--|-\||\|-|to\[bend (left|right)=(\p{Nd}+)\]|to\[loop (above|right|below|left)\])/u;
 const NUM = "-?\\p{Nd}+(?:\\.\\p{Nd}+)?", PAIR = "\\(" + NUM + "," + NUM + "\\)";
 const CURVE_RE = new RegExp("^\\\\(draw|fill)(?:\\[((?:[^\\]{}]|\\{[^{}]*\\})*)\\])? plot\\[smooth( cycle)?, tension=(" + NUM + ")\\] coordinates \\{(" + PAIR + "(?: " + PAIR + ")*)\\};$", "u");
+const POLY_RE = new RegExp("^\\\\(draw|fill)(?:\\[((?:[^\\]{}]|\\{[^{}]*\\})*)\\])? (" + PAIR + "(?: -- " + PAIR + ")*)( -- cycle)?;$", "u");
+const CURVE_LINE = /^\\(draw|fill)(\[.*\])? (plot|\([-0-9])/;
 const POINT_RE = /^\\coordinate \(([a-z][a-z0-9]*)\) at \((-?\p{Nd}+(?:\.\p{Nd}+)?),(-?\p{Nd}+(?:\.\p{Nd}+)?)\);$/u;
 const SWAPPED = /^ node\[(?:midway|pos=0\.([0-9]{1,2})), auto, swap\] /;
 const TIPS_RE = /^(?:\{([^{}]*)\})?-(?:\{([^{}]*)\})?$/;
@@ -685,7 +716,7 @@ function fromTikz(src) {
         inOrder(stage === 0, s);
         defined.add(parseColourDef(s));
         inOrder(!curves.length, s);
-      } else if (/^\\(draw|fill)(\[.*\])? plot/.test(s)) {
+      } else if (CURVE_LINE.test(s)) {
         inOrder(stage === 0, s);
         curves.push(parseCurve(s, defined));
       } else if (s.startsWith("\\node")) {
@@ -732,6 +763,10 @@ function parseColour(name, defined) {
 function parseMm(s) {
   try { return cmToMm(s); } catch (err) { throw new NotOurDialect(err.message); }
 }
+function parsePt(v) {
+  if (!v.endsWith("pt")) throw new NotOurDialect("expected a length in pt: " + quote(v));
+  try { return ptNumber(v.slice(0, -2)); } catch (err) { throw new NotOurDialect(err.message); }
+}
 function parseLength(v) {
   if (!v.endsWith("cm")) throw new NotOurDialect("expected a length in cm: " + quote(v));
   return parseMm(v.slice(0, -2));
@@ -759,12 +794,12 @@ function parseNode(s, defined) {
     else if (o.startsWith("draw=")) n.draw = parseColour(o.slice(5), defined);
     else if (o.startsWith("fill=")) n.fill = parseColour(o.slice(5), defined);
     else if (o.startsWith("text=")) n.textcolor = parseColour(o.slice(5), defined);
-    else if (WIDTHS.includes(o)) n.width = o;
+    else if (strokeOption(n, o)) continue;
     else if (o === "rounded corners") n.rounded = true;
     else if (o.startsWith("minimum size=")) n.minw = n.minh = parseLength(o.slice(13));
     else if (o.startsWith("minimum width=")) n.minw = parseLength(o.slice(14));
     else if (o.startsWith("minimum height=")) n.minh = parseLength(o.slice(15));
-    else if (/^inner sep=[0-9]{1,2}pt$/.test(o)) n.pad = parseInt(o.slice(10), 10);
+    else if (o.startsWith("inner sep=")) n.pad = parsePt(o.slice(10));
     else throw new NotOurDialect("unknown node option " + quote(o));
   }
   const [label, j] = parseGroup(s, m[0].length);
@@ -772,12 +807,21 @@ function parseNode(s, defined) {
   if (label) n.label = label;
   return n;
 }
+/* Width and dashes: what borders, curves and edges share. */
+function strokeOption(e, o) {
+  if (WIDTHS.includes(o)) e.width = o;
+  else if (o.startsWith("line width=")) {
+    e.width = parsePt(o.slice(11));
+    if (Object.values(LINE_WIDTH).includes(e.width)) throw new NotOurDialect("a line width that has a name: " + quote(o));
+  } else if (o === "dashed") e.dashed = true;
+  else if (DASHES.includes(o)) e.dash = o;
+  else return false;
+  return true;
+}
 /* What curves and edges share. Returns the tips if they are given by name. */
 function lineOption(e, o) {
   if (ARROWS.includes(o)) e.arrow = o;
-  else if (WIDTHS.includes(o)) e.width = o;
-  else if (o === "dashed") e.dashed = true;
-  else if (DASHES.includes(o)) e.dash = o;
+  else if (strokeOption(e, o)) return null;
   else if (TIPS_RE.test(o) && o !== "-") return TIPS_RE.exec(o).slice(1);
   else throw new NotOurDialect("unknown option " + quote(o));
   return null;
@@ -793,7 +837,8 @@ function namedTips(e, tips) {
   }
 }
 function parseCurve(s, defined) {
-  const m = CURVE_RE.exec(s);
+  let m = CURVE_RE.exec(s);
+  if (!m && (m = POLY_RE.exec(s))) m = [m[0], m[1], m[2], m[4], "0", m[3].replace(/ -- /g, " ")];       // straight pieces: tension 0
   if (!m) throw new NotOurDialect("not a TikZ Studio curve: " + s);
   const c = { points: m[5].slice(1, -1).split(") (").map(q => q.split(",").map(parseMm)) };
   if (m[3]) c.closed = true;
@@ -829,9 +874,11 @@ function parseEdge(s, defined) {
   const t = TARGET_RE.exec(rest);
   if (!t) throw new NotOurDialect("unexpected edge ending: " + quote(rest));
   const e = { from: m[2], to: t[1] };
-  if (m[4] !== undefined) {
-    const deg = Number(asciiDigits(m[4]));
-    e.bend = m[3] === "left" || deg === 0 ? deg : -deg;
+  if (m[6]) e.loop = m[6];
+  if (ROUTES.includes(m[3])) e.route = m[3];
+  if (m[5] !== undefined) {
+    const deg = Number(asciiDigits(m[5]));
+    e.bend = m[4] === "left" || deg === 0 ? deg : -deg;
   }
   let tips = null, rounded = false;
   for (const o of splitOptions(m[1])) {
@@ -1293,8 +1340,6 @@ function layoutLabel(src) {
 /* ===================== TikZ geometry, in mm with y up ===================== */
 const PT = 25.4 / 72.27;                              // one TeX point in mm
 const INNER_SEP = 3.333, ROUNDED = 4;
-const LINE_WIDTH = { "ultra thin": 0.1, "very thin": 0.2, thin: 0.4, semithick: 0.6, thick: 0.8, "very thick": 1.2, "ultra thick": 1.6 };
-const lineWidthPt = o => LINE_WIDTH[o.width || "thin"];
 
 /* Half width and height of the drawn outline: the minimum size, or the label
    plus inner sep, whichever is larger (pgfmoduleshapes, shapes.geometric). */
@@ -1333,6 +1378,18 @@ const rotate = (dx, dy, deg) => {
    The ends leave the centres at +a and arrive at -a against the centre line;
    the control points then sit 0.3915 d from the ends, d and the angles being
    measured between the *border* points. */
+function edgePath(e, a, b) {
+  if (e.loop) {                                            // looseness 8, but at least 5mm: `loop` in tikzlibrarytopaths
+    const [u, v] = LOOPS[e.loop].map(deg => [Math.cos(deg * Math.PI / 180), Math.sin(deg * Math.PI / 180)]);
+    const p0 = borderPoint(a, ...u), p3 = borderPoint(a, ...v), d = Math.max(5, 8 * 0.3915 * Math.hypot(p3.x - p0.x, p3.y - p0.y));
+    return { p0, p1: { x: p0.x + d * u[0], y: p0.y + d * u[1] }, p2: { x: p3.x + d * v[0], y: p3.y + d * v[1] }, p3 };
+  }
+  if (e.route) {                                           // \tikz@@hv@lineto
+    const corner = e.route === "-|" ? { x: b.x, y: a.y } : { x: a.x, y: b.y };
+    return { p0: borderPoint(a, corner.x - a.x, corner.y - a.y), corner, p3: borderPoint(b, corner.x - b.x, corner.y - b.y) };
+  }
+  return edgeCurve(a, b, e.bend);
+}
 function edgeCurve(a, b, bend) {
   const dx = b.x - a.x, dy = b.y - a.y;
   const p0 = borderPoint(a, ...rotate(dx, dy, bend || 0)), p3 = borderPoint(b, ...rotate(-dx, -dy, -(bend || 0)));
@@ -1341,12 +1398,15 @@ function edgeCurve(a, b, bend) {
   const [ux, uy] = rotate(ex * 0.3915, ey * 0.3915, bend), [vx, vy] = rotate(-ex * 0.3915, -ey * 0.3915, -bend);
   return { p0, p1: { x: p0.x + ux, y: p0.y + uy }, p2: { x: p3.x + vx, y: p3.y + vy }, p3 };
 }
+const half = (c, t) => t < 0.5 ? [{ p0: c.p0, p3: c.corner }, 2 * t] : [{ p0: c.corner, p3: c.p3 }, 2 * t - 1];       // of a right angle
 function curvePoint(c, t) {
+  if (c.corner) return curvePoint(...half(c, t));
   if (!c.p1) return { x: c.p0.x + (c.p3.x - c.p0.x) * t, y: c.p0.y + (c.p3.y - c.p0.y) * t };
   const s = 1 - t, k = [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t], P = [c.p0, c.p1, c.p2, c.p3];
   return { x: P.reduce((v, p, i) => v + p.x * k[i], 0), y: P.reduce((v, p, i) => v + p.y * k[i], 0) };
 }
 function tangent(c, t) {
+  if (c.corner) return tangent(...half(c, t));
   let dx, dy;
   if (c.p1) {
     const s = 1 - t, k = [-s * s, s * s - 2 * s * t, 2 * s * t - t * t, t * t], P = [c.p0, c.p1, c.p2, c.p3];
@@ -1422,8 +1482,8 @@ function cutEnds(e, c) {
     const at = (l, w) => ({ x: p.x - ux * l - uy * w, y: p.y - uy * l + ux * w });
     tips.push([p, at(tip.length, tip.width / 2), at(tip.length - tip.inset, 0), at(tip.length, -tip.width / 2)]);
   };
-  if (e.arrow === "->" || e.arrow === "<->") cut("p3", c.p2 || c.p0);
-  if (e.arrow === "<-" || e.arrow === "<->") cut("p0", c.p1 || c.p3);
+  if (e.arrow === "->" || e.arrow === "<->") cut("p3", c.p2 || c.corner || c.p0);
+  if (e.arrow === "<-" || e.arrow === "<->") cut("p0", c.p1 || c.corner || c.p3);
   return { line, tips, marks };
 }
 /* pgflibraryplothandlers: the line leaves each point in the direction of its two neighbours. */
@@ -1446,12 +1506,13 @@ function curveGeometry(c) {
   segs[last] = { ...segs[last], p3: q.line.p3 };
   return { segs, tips: q.tips, marks: q.marks };
 }
-const curvePathOf = (c, segs) => c.closed ? pathOfSegments(segs.slice(1).concat(segs[0])) + "Z" : pathOfSegments(segs);      // TikZ starts a ring at its second point
+const curvePathOf = (c, segs) => c.tension === 0 ? polyline(segs, c.closed) : c.closed ? pathOfSegments(segs.slice(1).concat(segs[0])) + "Z" : pathOfSegments(segs);      // TikZ starts a ring at its second point
+const polyline = (segs, closed) => "M" + [segs[0].p0, ...segs.slice(0, closed ? -1 : undefined).map(s => s.p3)].map(p => X(p.x) + " " + Y(p.y)).join(" L") + (closed ? "Z" : "");
 const pathOfSegments = segs => "M" + X(segs[0].p0.x) + " " + Y(segs[0].p0.y)
   + segs.map(s => " C" + [s.p1, s.p2, s.p3].map(p => X(p.x) + " " + Y(p.y)).join(" ")).join("");
 const shiftCurve = (c, dx, dy) => { c.points = c.points.map(([x, y]) => [clampXY(x + dx), clampXY(y + dy)]); return c; };
 function edgeGeometry(e, a, b) {
-  const c = edgeCurve(a, b, e.bend), lw = lineWidthPt(e), { line, tips, marks } = cutEnds(e, c);
+  const c = edgePath(e, a, b), lw = lineWidthPt(e), { line, tips, marks } = cutEnds(e, c);
   const place = (text, side) => {                                      // `auto`: \tikz@auto@anchor
     const t = (e.pos || 50) / 100, [tx, ty] = tangent(c, t).map(v => v * side), m = curvePoint(c, t), L = layoutLabel(text);
     const hw = (L.w / 2 + INNER_SEP + lw / 2) * PT, hh = ((L.h + L.d) / 2 + INNER_SEP + lw / 2) * PT;
@@ -1506,6 +1567,7 @@ function pushUndo(before, text) {
    scene. Commits with the same tag in quick succession are one undo step. */
 /* Fields that say more about something that is no longer there. */
 function tidyEdge(e) {
+  if (has(e, "from") && e.from === e.to) { if (!e.loop) e.loop = "above"; delete e.bend; delete e.route; delete e.label2; } else delete e.loop;
   if (e.label2 && !e.label) { e.label = e.label2; delete e.label2; otherSide(e); }       // it stays on its side
   if (!has(e, "label")) delete e.pos;
   if (e.double || !/</.test(e.arrow)) delete e.starttip;
@@ -1583,7 +1645,7 @@ const f3 = v => String(Math.round(v * 1000) / 1000);
 const X = mm => f3(mm * PX), Y = mm => f3(-mm * PX);
 const pathOf = c => "M" + X(c.p0.x) + " " + Y(c.p0.y) + (c.p1
   ? " C" + [c.p1, c.p2, c.p3].map(p => X(p.x) + " " + Y(p.y)).join(" ")
-  : " L" + X(c.p3.x) + " " + Y(c.p3.y));
+  : (c.corner ? " L" + X(c.corner.x) + " " + Y(c.corner.y) : "") + " L" + X(c.p3.x) + " " + Y(c.p3.y));
 let overlay = {};                      // what the running gesture adds: guides, rubber band, ...
 
 function drawLabel(box, x, y, color, parent, back) {
@@ -1664,7 +1726,7 @@ function renderCanvas() {
       "aria-pressed": picked, "aria-label": n.shape + " " + n.id + (n.label ? ", " + n.label : "") }, world);
     outline(n, 0, { class: "hit", fill: "transparent", stroke: "transparent", "stroke-width": px(8) }, g);
     if (n.shape === "point") el("circle", { class: "pt", cx: X(n.x), cy: Y(n.y), r: px(2.5), "stroke-width": px(1.2) }, g);
-    else if (n.draw || n.fill) outline(n, 0, { class: "shape", fill: n.fill || "none", stroke: n.draw || "none", "stroke-width": stroke(n) }, g);
+    else if (n.draw || n.fill) outline(n, 0, { class: "shape", fill: n.fill || "none", stroke: n.draw || "none", "stroke-width": stroke(n), "stroke-dasharray": n.draw ? dashOf(n) : null }, g);
     else if (!n.label || picked) outline(n, 0, { class: "ghost", "stroke-width": px(1) }, g);
     if (n.label) drawLabel(layoutLabel(n.label), n.x, n.y, n.textcolor || "#000000", g, n.fill);
     outline(n, 4 / (PX * view.z), { class: "focus", "stroke-width": px(3) }, g);
@@ -1717,9 +1779,11 @@ function renderOverlay(world) {
   if (handles && selEdges.size === 1 && !selNodes.size && !(gesture && gesture.type === "end")) {
     const e = scene.edges[[...selEdges][0]], q = edgeGeometry(e, nodeById(e.from), nodeById(e.to));
     const dot = (name, p, cls, r) => el("circle", { class: cls, "data-handle": name, cx: X(p.x), cy: Y(p.y), r: px(r), "stroke-width": px(1.5) }, g);
-    dot("bend", q.mid, "handle bend", 6);
-    dot("from", q.curve.p0, "handle end", 5);
-    dot("to", q.curve.p3, "handle end", 5);
+    if (!e.route) dot("bend", q.mid, "handle bend", 6);
+    if (!e.loop) {
+      dot("from", q.curve.p0, "handle end", 5);
+      dot("to", q.curve.p3, "handle end", 5);
+    }
   }
   if (handles && selCurves.size === 1 && !selNodes.size && !selEdges.size) {
     const c = scene.curves[[...selCurves][0]], dot = (name, p, cls, r) => el("circle", { class: cls, "data-handle": name, cx: X(p.x), cy: Y(p.y), r: px(r), "stroke-width": px(1.5) }, g);
@@ -1868,7 +1932,8 @@ let gesture = null, spaceDown = false;
 const pointers = new Map();
 const snapTo = (v, step) => Math.round(v / step) * step || 0;
 const stepOf = ev => snap && !ev.altKey ? 5 : 1;
-const clampXY = v => Math.max(-XY_MAX, Math.min(XY_MAX, v));
+const tidy = v => Math.round(v * 100) / 100 || 0;                            // 0.1 + 0.2: no dust behind the second decimal
+const clampXY = v => tidy(Math.max(-XY_MAX, Math.min(XY_MAX, v)));
 
 function hitNode(p, except, exact) {          // topmost node under p; small nodes get some tolerance
   const tol = 5 / (PX * view.z);
@@ -1896,7 +1961,7 @@ function labelUnder(p, k) {
 }
 /* A label slides along its line and changes over to the other side with the mouse. */
 function slideLabel(s, e, at, step, second) {
-  const c = edgeCurve(nodeById(e.from, s), nodeById(e.to, s), e.bend);
+  const c = edgePath(e, nodeById(e.from, s), nodeById(e.to, s));
   let best = 50, dist = Infinity;
   for (let v = POS[0]; v <= POS[1]; v += step) {
     const m = curvePoint(c, v / 100), d = Math.hypot(m.x - at.x, m.y - at.y);
@@ -1904,7 +1969,7 @@ function slideLabel(s, e, at, step, second) {
   }
   const m = curvePoint(c, best / 100), [tx, ty] = tangent(c, best / 100);
   setOrDrop(e, "pos", best === 50 ? 0 : best);
-  if ((tx * (at.y - m.y) - ty * (at.x - m.x)) * (second ? -1 : 1) < -1) otherSide(e);
+  if (!e.loop && (tx * (at.y - m.y) - ty * (at.x - m.x)) * (second ? -1 : 1) < -1) otherSide(e);
 }
 /* Apply `change` to the scene as it was when the gesture began. */
 function live(change) {
@@ -2041,9 +2106,9 @@ canvas.addEventListener("pointermove", ev => {
     readout(mmToCm(Math.abs(g.cur.x - g.start.x)) + " × " + mmToCm(Math.abs(g.cur.y - g.start.y)) + " cm", (g.start.x + g.cur.x) / 2, Math.max(g.start.y, g.cur.y));
   } else if (g.type === "resize") resizeNode(g, p, step);
   else if (g.type === "bend") {
-    live(s => setOrDrop(s.edges[g.edge], "bend", nearestBend(s, s.edges[g.edge], p, step)));
+    live(s => { const e = s.edges[g.edge]; if (e.loop) e.loop = sideOf(nodeById(e.from, s), p); else setOrDrop(e, "bend", nearestBend(s, e, p, step)); });
     const e = scene.edges[g.edge], m = edgeGeometry(e, nodeById(e.from), nodeById(e.to)).mid;
-    readout(e.bend ? "bend " + (e.bend > 0 ? "left " : "right ") + Math.abs(e.bend) + "°" : "straight", m.x, m.y);
+    readout(e.loop ? "loop " + e.loop : e.bend ? "bend " + (e.bend > 0 ? "left " : "right ") + Math.abs(e.bend) + "°" : "straight", m.x, m.y);
   } else if (g.type === "vertex") {
     const q = placeAt(p, step);
     live(s => {
@@ -2070,6 +2135,16 @@ canvas.addEventListener("pointermove", ev => {
     overlay = { target: id, link: [borderPoint(other, p.x - other.x, p.y - other.y), p] };
     renderCanvas();
   } else if (g.type === "link") {
+    if (!isObject(g.from_)) {                               // back where it began: a loop on the side it went out
+      const n = nodeById(g.from_), d = Math.hypot(p.x - n.x, p.y - n.y);
+      if (hitNode(p) !== g.from_ && (!g.far || d > Math.hypot(g.far.x - n.x, g.far.y - n.y))) g.far = p;
+      if (g.far && tool === "edge" && hitNode(p) === g.from_) {
+        overlay = { target: g.from_ };
+        readout("loop " + sideOf(n, g.far), n.x, n.y + halfSize(n).hh);
+        renderCanvas();
+        return;
+      }
+    }
     const a = endOf(g.from_), hit = hitNode(p, g.from_), b = hit ? p : placeAt(p, step);
     overlay = { target: hit, link: [borderPoint(a, b.x - a.x, b.y - a.y), b] };
     if (!hit) readout("(" + mmToCm(b.x) + ", " + mmToCm(b.y) + ")", b.x, b.y);
@@ -2097,6 +2172,13 @@ function finishPointer(ev) {
   const p = toMm(ev);
   if (g.type === "create") { gesture = null; overlay = {}; $("readout").hidden = true; createNode(g); return; }
   if (g.type === "link") {
+    const home = !isObject(g.from_) && hitNode(p) === g.from_;
+    if (home && tool === "edge" && (g.far || !g.moved && pendingFrom === g.from_)) {           // out and back, or clicked twice: a loop
+      const from = g.from_, side = g.far ? sideOf(nodeById(from), g.far) : "above";
+      gesture = null; overlay = {}; $("readout").hidden = true; pendingFrom = null;
+      addLoop(from, side);
+      return;
+    }
     const target = hitNode(p, g.from_) || placeAt(p, stepOf(ev));
     const pair = g.moved ? [g.from_, target] : [pendingFrom, g.from_];
     gesture = null; overlay = {}; $("readout").hidden = true;
@@ -2180,7 +2262,7 @@ function moveNodes(g, p, ev) {
   overlay = {};
   const now = { ...me, x: me.x + d.x, y: me.y + d.y };
   overlay.guides = guidesFor(now, still);
-  live(s => s.nodes.forEach(n => { if (selNodes.has(n.id)) { n.x += d.x; n.y += d.y; } }) || pickedCurves(s).forEach(c => shiftCurve(c, d.x, d.y)));
+  live(s => s.nodes.forEach(n => { if (selNodes.has(n.id)) { n.x = tidy(n.x + d.x); n.y = tidy(n.y + d.y); } }) || pickedCurves(s).forEach(c => shiftCurve(c, d.x, d.y)));
   const shown = nodeById(g.id);
   readout("(" + mmToCm(shown.x) + ", " + mmToCm(shown.y) + ")", shown.x, shown.y + halfSize(shown).hh);
 }
@@ -2201,7 +2283,7 @@ function guidesFor(n, others) {
 /* The node's centre is its TikZ coordinate, so resizing keeps the centre. A size
    the label needs anyway is no minimum: the field is dropped. */
 function applySize(n, w, h) {
-  const own = halfSize(n, true), size = v => Math.max(1, Math.min(SIZE_MAX, v));
+  const own = halfSize(n, true), size = v => Math.max(SIZE_MIN, Math.min(SIZE_MAX, v));
   if (w !== undefined) setOrDrop(n, "minw", w > 2 * own.hw ? size(w) : 0);
   if (h !== undefined) setOrDrop(n, "minh", h > 2 * own.hh ? size(h) : 0);
 }
@@ -2215,6 +2297,7 @@ function resizeNode(g, p, step) {
   const n = nodeById(g.id), { hw, hh } = halfSize(n);
   readout((2 * hw / 10).toFixed(1) + " × " + (2 * hh / 10).toFixed(1) + " cm" + (n.minw || n.minh ? "" : ", fits label"), n.x, n.y + hh);
 }
+const sideOf = (n, p) => Math.abs(p.x - n.x) > Math.abs(p.y - n.y) ? (p.x > n.x ? "right" : "left") : p.y > n.y || p.x === n.x && p.y === n.y ? "above" : "below";
 function nearestBend(s, e, p, step) {
   const a = nodeById(e.from, s), b = nodeById(e.to, s);
   let best = 0, dist = Infinity;
@@ -2295,6 +2378,12 @@ function connect(from, to, goOn) {
   if (!locked) setTool("select");
   select([], [scene.edges.length - 1]);
 }
+function addLoop(id, side) {
+  if (!commitOrToast(s => s.edges.push({ from: id, to: id, loop: side, arrow: "->" }))) return;
+  learn("edge");
+  if (!locked) setTool("select");
+  select([], [scene.edges.length - 1]);
+}
 function setTool(t, lock) {
   tool = t;
   if (locked && !lock) learn("lock");
@@ -2326,12 +2415,12 @@ function hintNow() {                          // [what it teaches, text]; null t
   if (lineTool() && pendingFrom) return [null, "Now click where it should lead: a shape or an empty place" + (touch.matches ? "" : ". Esc ends it")];
   if (tool === "dot") return [null, "Click for a point" + (touch.matches ? "; tap Select when done" : "; Esc when done")];
   if (locked) return ["lock", (lineTool() ? "Draw several lines" : tool === "text" ? "Place several texts" : "Draw several shapes") + (touch.matches ? ", then tap Select" : ", then press Esc")];
-  if (tool === "edge") return ["edge", "Drag from one shape to another, or to an empty place"];
+  if (tool === "edge") return ["edge", "Drag from one shape to another, or to an empty place; out and back for a loop"];
   if (tool === "line") return ["line", "Drag a line, or click, click, click for several segments"];
   if (tool === "text") return ["text", "Click where the text should go"];
   if (tool !== "select") return ["shape", "Drag to draw, or click for a standard size"];
   if (selEdges.size === 1 && !selNodes.size && scene.edges[[...selEdges][0]].label) return ["edgepos", "Drag the text to move it along the arrow or to its other side"];
-  if (selEdges.size === 1 && !selNodes.size) return ["edgelabel", "Double-click to label the arrow, pull its dot to bend it"];
+  if (selEdges.size === 1 && !selNodes.size) return ["edgelabel", scene.edges[[...selEdges][0]].loop ? "Double-click to label the loop, pull its dot to another side" : "Double-click to label the arrow, pull its dot to bend it"];
   if (selNodes.size === 1 && !selEdges.size && nodeById([...selNodes][0]).shape === "point") return ["point", "Drag the point: its lines follow"];
   if (selNodes.size === 1 && !selEdges.size) return ["label", nodeById([...selNodes][0]).label ? "Double-click to change the text" : "Double-click to write in it"];
   if (selCurves.size === 1 && !selNodes.size && !selEdges.size) return ["curve", "Pull a dot; pull a small dot to add one; double-click a dot to remove it"];
@@ -2452,7 +2541,7 @@ function distribute(axis) {                                 // equal gaps, outer
   });
 }
 function nudge(dx, dy, tag) {
-  commitOrToast(s => { picked(s).forEach(n => { n.x += dx; n.y += dy; }); pickedCurves(s).forEach(c => shiftCurve(c, dx, dy)); }, tag);
+  commitOrToast(s => { picked(s).forEach(n => { n.x = tidy(n.x + dx); n.y = tidy(n.y + dy); }); pickedCurves(s).forEach(c => shiftCurve(c, dx, dy)); }, tag);
 }
 function reorder(front) {
   commitOrToast(s => {
@@ -2462,13 +2551,23 @@ function reorder(front) {
 }
 /* `auto` puts a label on the left: the other side is the other direction. */
 function otherSide(e) {
+  if (e.loop) return;                                      // there is one side only
   if (e.label2) { [e.label, e.label2] = [e.label2, e.label]; return; }      // two texts change places
   reverseEdge(e);
   if (e.arrow === "->") e.arrow = "<-"; else if (e.arrow === "<-") e.arrow = "->";
   const { starttip, endtip } = e;
   setOrDrop(e, "starttip", endtip); setOrDrop(e, "endtip", starttip);
 }
-function reverseEdge(e) { [e.from, e.to] = [e.to, e.from]; if (e.bend) e.bend = -e.bend; if (e.pos) e.pos = 100 - e.pos; }
+function reverseEdge(e) {
+  if (e.loop) {                                            // its sides stay: only the tips change places
+    if (e.arrow === "->") e.arrow = "<-"; else if (e.arrow === "<-") e.arrow = "->";
+    const { starttip, endtip } = e;
+    setOrDrop(e, "starttip", endtip); setOrDrop(e, "endtip", starttip);
+    return;
+  }
+  if (e.route) e.route = e.route === "-|" ? "|-" : "-|";
+  [e.from, e.to] = [e.to, e.from]; if (e.bend) e.bend = -e.bend; if (e.pos) e.pos = 100 - e.pos;
+}
 
 /* ===================== inspector ===================== */
 let inspectorKey = null, fields = [], fieldNo = 0;
@@ -2544,10 +2643,10 @@ function lengthField(caption, o) {
     set: text => {
       if (!text.trim()) return o.optional ? o.set(undefined) : "Enter a position in cm.";
       let mm;
-      try { mm = cmToMm(text.trim().replace(",", ".").replace(/\s*cm$/, "").replace(/^\+/, "").replace(/^(-?)\./, (_, sign) => sign + "0.")); } catch (err) { return "Use cm with at most one decimal: positions are whole millimetres."; }
+      try { mm = cmToMm(text.trim().replace(",", ".").replace(/\s*cm$/, "").replace(/^\+/, "").replace(/^(-?)\./, (_, sign) => sign + "0.")); } catch (err) { return "Use cm with at most three decimals, for example 1.25."; }
       return o.set(mm);
     },
-    step: d => { const v = o.get(); const p = o.set((v === undefined ? o.start() : v) + d); if (p) toast(p); }
+    step: d => { const v = o.get(); const p = o.set(tidy((v === undefined ? o.start() : v) + d)); if (p) toast(p); }
   });
 }
 function selectField(caption, options, o) {
@@ -2605,6 +2704,33 @@ function colourField(caption, o) {
 }
 const action = (text, run, cls) => h("button", { type: "button", class: "btn " + (cls || ""), onclick: run }, text);
 const iconAction = (name, d, run) => h("button", { type: "button", class: "btn icon", title: name, "aria-label": name, onclick: run }, icon(d));
+/* The names of TikZ, and one's own number of points. */
+function widthField(caption, b) {
+  const input = h("input", { type: "text", inputmode: "decimal", "aria-label": caption + " width in pt", autocomplete: "off", style: "width:52px;flex:none" });
+  const root = selectField(caption, WIDTH_OPTIONS.concat([["own", "other"]]), {
+    get: () => typeof b.get("width") === "number" ? "own" : b.get("width") || "", disabled: () => b.off && b.off(),
+    set: v => v === "own" ? (input.focus(), input.select(), null) : b.put(v) });
+  const show = () => { if (document.activeElement !== input) input.value = ptText(lineWidthPt(b.first())); input.disabled = !!(b.off && b.off()); };
+  const apply = () => {
+    if (input.value === ptText(lineWidthPt(b.first()))) return root.say("");
+    let v;
+    try { v = ptNumber(input.value.trim().replace(",", ".").replace(/\s*pt$/, "").replace(/^\./, "0.")); } catch (err) { return root.say("Points with at most two decimals, for example 0.65.", true); }
+    const name = Object.keys(LINE_WIDTH).find(k => LINE_WIDTH[k] === v), problem = b.put(name === "thin" ? "" : name || v);
+    root.say(problem, !!problem);
+  };
+  input.addEventListener("change", apply);
+  input.addEventListener("keydown", ev => { if (ev.key === "Enter") apply(); });
+  root.querySelector(".ctl").append(input, h("span", { class: "unit" }, "pt"));
+  fields.push(show);
+  return root;
+}
+/* solid, dashed, ... of a border, a curve or an edge */
+function setStyle(o, v) {
+  delete o.dashed; delete o.dash; delete o.double;
+  if (v === "dashed" || v === "double") o[v] = true; else if (v) o.dash = v;
+}
+const ROUTE_ICONS = [["", "Straight or bent", "M4 19L20 5"], ["-|", "Right angle: across first", "M4 6h16v13"], ["|-", "Right angle: up or down first", "M4 5v13h16"]];
+const LOOP_ICONS = [["above", "Loop above", "M9 19C2 1 22 1 15 19"], ["right", "Loop on the right", "M5 9C23 2 23 22 5 15"], ["below", "Loop below", "M9 5C2 23 22 23 15 5"], ["left", "Loop on the left", "M19 9C1 2 1 22 19 15"]];
 const WIDTH_OPTIONS = [["ultra thin", "ultra thin"], ["very thin", "very thin"], ["", "thin"], ["semithick", "semithick"], ["thick", "thick"], ["very thick", "very thick"], ["ultra thick", "ultra thick"]];
 const SHAPE_ICONS = [["rectangle", "Rectangle", "M4 6h16v12H4z"], ["circle", "Circle", "M12 4.5a7.5 7.5 0 1 0 .01 0z"], ["ellipse", "Ellipse", "M12 6c5 0 9 2.700 9 6s-4 6-9 6-9-2.700-9-6 4-6 9-6z"], ["diamond", "Diamond", "M12 5l9 7-9 7-9-7z"]];
 const ARROW_ICONS = [["", "Plain line", "M3 12h18"], ["->", "Arrow at the end", "M3 12h17M15 7l5 5-5 5"], ["<-", "Arrow at the start", "M21 12H4M9 7l-5 5 5 5"], ["<->", "Arrows at both ends", "M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"]];
@@ -2714,8 +2840,9 @@ function nodeFields(grid, ids, single) {
   grid.append(segField("Shape", SHAPE_ICONS, { get: () => b.get("shape"), set: v => b.change(n => { if (v === "diamond" && n.shape !== v) n.aspect = WIDE; n.shape = v; if (v !== "rectangle") delete n.rounded; if (v !== "diamond") delete n.aspect; }) }));
   const pads = [...new Set([0, 1, 2, 5, 8, 12, ...(has(b.first(), "pad") ? [b.first().pad] : [])])].sort((x, y) => x - y);
   grid.append(selectField("Padding", [["", "normal"], ...pads.map(v => [String(v), v ? v + " pt" : "none"])], { get: () => has(b.first(), "pad") ? String(b.first().pad) : "", set: v => b.set("pad")(v === "" ? undefined : Number(v)) }));
-  grid.append(colourField("Border", { optional: true, start: NAVY, get: () => b.get("draw"), set: (v, tag) => b.change(n => { if (v) n.draw = v; else { delete n.draw; delete n.width; } }, tag) }));
-  grid.append(selectField("Line", WIDTH_OPTIONS, { get: () => b.get("width") || "", disabled: () => !b.get("draw"), set: v => b.change(n => { if (n.draw) setOrDrop(n, "width", v); }) }));
+  grid.append(colourField("Border", { optional: true, start: NAVY, get: () => b.get("draw"), set: (v, tag) => b.change(n => { if (v) n.draw = v; else for (const f of ["draw", "width", "dashed", "dash"]) delete n[f]; }, tag) }));
+  grid.append(widthField("Line", { ...b, off: () => !b.get("draw"), put: v => b.change(n => { if (n.draw) setOrDrop(n, "width", v); }) }));
+  grid.append(selectField("Style", LINE_STYLES.filter(([v]) => v !== "double"), { get: () => b.get("dashed") ? "dashed" : b.get("dash") || "", disabled: () => !b.get("draw"), set: v => b.change(n => { if (n.draw) setStyle(n, v); }) }));
   grid.append(colourField("Fill", { optional: true, start: "#E6C891", get: () => b.get("fill"), set: b.set("fill") }));
   grid.append(colourField("Text", { dflt: "#000000", get: () => b.get("textcolor"), set: (v, tag) => b.set("textcolor")(v === "#000000" ? undefined : v, tag) }));
   grid.append(checkField("Corners", "rounded", { get: () => !!b.get("rounded"), disabled: () => b.get("shape") !== "rectangle", set: v => b.change(n => { if (n.shape === "rectangle") setOrDrop(n, "rounded", v); }) }));
@@ -2731,13 +2858,9 @@ function curveFields(grid, ks) {
   fields.push(() => { range.value = has(b.first(), "tension") ? b.first().tension : 7; });
   grid.append(root);
   grid.append(colourField("Line", { optional: true, start: NAVY, get: () => b.get("draw"), set: (v, tag) => b.change(c => { if (v) c.draw = v; else { delete c.draw; if (!c.fill) c.fill = "#E8EDF4"; } }, tag) }));
-  grid.append(selectField("Width", WIDTH_OPTIONS, { get: () => b.get("width") || "", disabled: () => !b.get("draw"), set: v => b.change(c => { if (c.draw) setOrDrop(c, "width", v); }) }));
+  grid.append(widthField("Width", { ...b, off: () => !b.get("draw"), put: v => b.change(c => { if (c.draw) setOrDrop(c, "width", v); }) }));
   grid.append(colourField("Fill", { optional: true, start: "#E8EDF4", get: () => b.get("fill"), set: (v, tag) => b.change(c => { if (v) c.fill = v; else { delete c.fill; if (!c.draw) c.draw = NAVY; } }, tag) }));
-  grid.append(selectField("Style", LINE_STYLES.filter(([v]) => v !== "double"), { get: () => b.get("dashed") ? "dashed" : b.get("dash") || "", disabled: () => !b.get("draw"), set: v => b.change(c => {
-    delete c.dashed; delete c.dash;
-    if (!c.draw) return;
-    if (v === "dashed") c.dashed = true; else if (v) c.dash = v;
-  }) }));
+  grid.append(selectField("Style", LINE_STYLES.filter(([v]) => v !== "double"), { get: () => b.get("dashed") ? "dashed" : b.get("dash") || "", disabled: () => !b.get("draw"), set: v => b.change(c => { if (c.draw) setStyle(c, v); }) }));
   tipFields(grid, b);
 }
 function edgeFields(grid, ks, single) {
@@ -2749,7 +2872,7 @@ function edgeFields(grid, ks, single) {
       get: () => b.get("label2") || "", set: v => b.set("label2", "label2")(typedLabel(v)) }));
     for (const end of ["from", "to"]) {
       const names = scene.nodes.map(n => [n.id, n.id]);
-      grid.append(selectField(end === "from" ? "From" : "To", names, { get: () => b.get(end), set: b.set(end) }));
+      grid.append(selectField(end === "from" ? "From" : "To", names, { get: () => b.get(end), set: v => { const p = b.set(end)(v); inspectorKey = null; renderInspector(); return p; } }));
     }
   }
   const slide = h("input", { type: "range", min: POS[0], max: POS[1], step: 5, "aria-label": "Where the label sits along the arrow, in percent",
@@ -2764,7 +2887,7 @@ function edgeFields(grid, ks, single) {
   fields.push(() => { slide.value = b.get("pos") || 50; slide.disabled = !b.get("label"); });
   grid.append(place);
   grid.append(segField("Arrow", ARROW_ICONS, { get: () => b.get("arrow") || "", set: b.set("arrow") }));
-  grid.append(selectField("Line", WIDTH_OPTIONS, { get: () => b.get("width") || "", set: b.set("width") }));
+  grid.append(widthField("Line", { ...b, put: b.set("width") }));
   const range = h("input", { type: "range", min: -90, max: 90, step: 1, "aria-label": "Curvature in degrees, positive bends left",
     oninput: () => { const p = b.set("bend", "bend")(Number(range.value) || undefined); if (p) { toast(p); range.value = b.get("bend") || 0; } } });
   const bend = textField("Curve", { get: () => String(b.get("bend") || 0), set: v => {
@@ -2774,13 +2897,12 @@ function edgeFields(grid, ks, single) {
   bend.querySelector(".ctl").prepend(range);
   bend.querySelector("input[type=text]").style.width = "58px";
   bend.querySelector("input[type=text]").style.flex = "none";
-  fields.push(() => { range.value = b.get("bend") || 0; });
-  grid.append(bend);
+  const text = bend.querySelector("input[type=text]");
+  fields.push(() => { range.value = b.get("bend") || 0; range.disabled = text.disabled = !!(b.get("route") || b.get("loop")); });
+  if (b.get("loop")) grid.append(segField("Side", LOOP_ICONS, { get: () => b.get("loop"), set: v => b.change(e => { if (e.loop) e.loop = v; }) }));
+  else grid.append(segField("Way", ROUTE_ICONS, { get: () => b.get("route") || "", set: v => b.change(e => { if (e.loop) return; setOrDrop(e, "route", v); if (v) delete e.bend; }) }), bend);
   grid.append(colourField("Colour", { dflt: "#000000", get: () => b.get("color"), set: (v, tag) => b.set("color")(v === "#000000" ? undefined : v, tag) }));
-  grid.append(selectField("Style", LINE_STYLES, { get: () => b.get("double") ? "double" : b.get("dashed") ? "dashed" : b.get("dash") || "", set: v => b.change(e => {
-    delete e.dashed; delete e.dash; delete e.double;
-    if (v === "dashed" || v === "double") e[v] = true; else if (v) e.dash = v;
-  }) }));
+  grid.append(selectField("Style", LINE_STYLES, { get: () => b.get("double") ? "double" : b.get("dashed") ? "dashed" : b.get("dash") || "", set: v => b.change(e => setStyle(e, v)) }));
   tipFields(grid, b);
 }
 function tipFields(grid, b) {
@@ -2818,7 +2940,7 @@ function objectLines(text) {                  // line -> what it draws
   return text.split("\n").map(l => {
     const s = strip(l);
     if (s.startsWith("\\node") || s.startsWith("\\coordinate")) return { node: n++ };
-    if (/^\\(draw|fill)(\[.*\])? plot/.test(s)) return { curve: c++ };
+    if (CURVE_LINE.test(s)) return { curve: c++ };
     if (s.startsWith("\\draw")) return { edge: e++ };
     return null;
   });

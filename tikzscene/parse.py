@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import re
 
-from .model import (ARROWS, BEGIN, DASHES, END, NAMED_INV, TIPS, VERSION, WIDTHS, cm_to_mm,
-                    color_hex, validate)
+from .model import (ARROWS, BEGIN, DASHES, END, LINE_WIDTH, NAMED_INV, ROUTES, TIPS, VERSION, WIDTHS,
+                    cm_to_mm, color_hex, pt_number, validate)
 from .serialize import round_ends, wrap_document
 
 
@@ -20,11 +20,13 @@ _ID = r"[a-z][a-z0-9]*"
 _NUM = r"-?\d+(?:\.\d+)?"
 _COLOUR_RE = re.compile(r"\\definecolor\{c([0-9A-F]{6})\}\{HTML\}\{([0-9A-F]{6})\}")
 _NODE_RE = re.compile(rf"\\node(?:\[([^\]]*)\])? \(({_ID})\) at \(({_NUM}),({_NUM})\) (?=\{{)")
-_DRAW_RE = re.compile(rf"\\draw(?:\[((?:[^\]{{}}]|\{{[^{{}}]*\}})*)\])? \(({_ID})\) (--|to\[bend (left|right)=(\d+)\])")
+_DRAW_RE = re.compile(rf"\\draw(?:\[((?:[^\]{{}}]|\{{[^{{}}]*\}})*)\])? \(({_ID})\) (--|-\||\|-|to\[bend (left|right)=(\d+)\]|to\[loop (above|right|below|left)\])")
 _TIPS_RE = re.compile(r"(?:\{([^{}]*)\})?-(?:\{([^{}]*)\})?")
 _TIP_NAMES = {tikz: name for name, tikz in TIPS.items()}
 _CURVE_RE = re.compile(rf"\\(draw|fill)(?:\[((?:[^\]{{}}]|\{{[^{{}}]*\}})*)\])? plot\[smooth( cycle)?, tension=({_NUM})\]"
                        rf" coordinates \{{(\({_NUM},{_NUM}\)(?: \({_NUM},{_NUM}\))*)\}};")
+_POLY_RE = re.compile(rf"\\(draw|fill)(?:\[((?:[^\]{{}}]|\{{[^{{}}]*\}})*)\])? (\({_NUM},{_NUM}\)(?: -- \({_NUM},{_NUM}\))*)( -- cycle)?;")
+_CURVE_LINE = re.compile(r"\\(draw|fill)(\[.*\])? (plot|\([-0-9])")
 _POINT_RE = re.compile(rf"\\coordinate \(({_ID})\) at \(({_NUM}),({_NUM})\);")
 _SWAPPED = re.compile(r" node\[(?:midway|pos=0\.([0-9]{1,2})), auto, swap\] ")
 _TARGET_RE = re.compile(rf" \(({_ID})\);")
@@ -44,7 +46,7 @@ def from_tikz(src: str) -> dict:
         if ln.startswith("\\definecolor"):
             _in_order(stage == 0, ln)
             defined.add(_colour_def(ln))
-        elif re.match(r"\\(draw|fill)(\[.*\])? plot", ln):
+        elif _CURVE_LINE.match(ln):
             _in_order(stage == 0, ln)
             curves.append(_curve(ln, defined))
         elif ln.startswith("\\node"):
@@ -104,6 +106,15 @@ def _mm(s):
         raise NotOurDialect(str(exc)) from None
 
 
+def _pts(s):
+    if not s.endswith("pt"):
+        raise NotOurDialect(f"expected a length in pt: {s!r}")
+    try:
+        return pt_number(s[:-2])
+    except ValueError as exc:
+        raise NotOurDialect(str(exc)) from None
+
+
 def _length(v):
     if not v.endswith("cm"):
         raise NotOurDialect(f"expected a length in cm: {v!r}")
@@ -153,8 +164,8 @@ def _node(ln, defined):
             n["fill"] = _hex(o[5:], defined)
         elif o.startswith("text="):
             n["textcolor"] = _hex(o[5:], defined)
-        elif o in WIDTHS:
-            n["width"] = o
+        elif _stroke_option(n, o):
+            pass
         elif o == "rounded corners":
             n["rounded"] = True
         elif o.startswith("minimum size="):
@@ -163,8 +174,8 @@ def _node(ln, defined):
             n["minw"] = _length(o[14:])
         elif o.startswith("minimum height="):
             n["minh"] = _length(o[15:])
-        elif re.fullmatch(r"inner sep=[0-9]{1,2}pt", o):
-            n["pad"] = int(o[10:-2])
+        elif o.startswith("inner sep="):
+            n["pad"] = _pts(o[10:])
         else:
             raise NotOurDialect(f"unknown node option {o!r}")
     label, j = _group(ln, m.end())
@@ -175,16 +186,29 @@ def _node(ln, defined):
     return n
 
 
-def _line_option(e, o):
-    """What curves and edges share. Returns the tips if they are given by name."""
-    if o in ARROWS:
-        e["arrow"] = o
-    elif o in WIDTHS:
+def _stroke_option(e, o) -> bool:
+    """Width and dashes: what borders, curves and edges share."""
+    if o in WIDTHS:
         e["width"] = o
+    elif o.startswith("line width="):
+        e["width"] = _pts(o[11:])
+        if e["width"] in LINE_WIDTH.values():
+            raise NotOurDialect(f"a line width that has a name: {o!r}")
     elif o == "dashed":
         e["dashed"] = True
     elif o in DASHES:
         e["dash"] = o
+    else:
+        return False
+    return True
+
+
+def _line_option(e, o):
+    """What curves and edges share. Returns the tips if they are given by name."""
+    if o in ARROWS:
+        e["arrow"] = o
+    elif _stroke_option(e, o):
+        pass
     elif _TIPS_RE.fullmatch(o) and o != "-":
         return _TIPS_RE.fullmatch(o).groups()
     else:
@@ -206,10 +230,14 @@ def _named_tips(e, tips):
 
 
 def _curve(ln, defined):
-    m = _CURVE_RE.fullmatch(ln)
-    if not m:
+    m, straight = _CURVE_RE.fullmatch(ln), _POLY_RE.fullmatch(ln)
+    if m:
+        kind, opts, closed, tension, points = m.groups()
+    elif straight:
+        kind, opts, points, closed = straight.groups()
+        tension, points = "0", points.replace(" -- ", " ")
+    else:
         raise NotOurDialect(f"not a TikZ Studio curve: {ln}")
-    kind, opts, closed, tension, points = m.groups()
     c = {"points": [[_mm(v) for v in q.split(",")] for q in points[1:-1].split(") (")]}
     if closed:
         c["closed"] = True
@@ -233,7 +261,7 @@ def _edge(ln, defined):
     m = _DRAW_RE.match(ln)
     if not m:
         raise NotOurDialect(f"not a TikZ Studio edge: {ln}")
-    opts, src, _, side, deg = m.groups()
+    opts, src, conn, side, deg, loop = m.groups()
     rest, label = ln[m.end():], None
     at = _EDGE_LABEL.match(rest)
     if at:
@@ -255,6 +283,10 @@ def _edge(ln, defined):
     e = {"from": src, "to": t.group(1)}
     if deg is not None:
         e["bend"] = int(deg) if side == "left" else -int(deg)
+    if loop:
+        e["loop"] = loop
+    if conn in ROUTES:
+        e["route"] = conn
     tips, rounded = None, False
     for o in _split(opts):
         if o.startswith("draw="):

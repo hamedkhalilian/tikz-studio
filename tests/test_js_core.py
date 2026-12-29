@@ -103,7 +103,7 @@ class JsCore(unittest.TestCase):
         t = copy.deepcopy(s)
         t["nodes"][0]["x"] = 3
         self.assertEqual(js([("to", json.dumps(s))]), [{"ok": to_tikz(t)}])
-        s["nodes"][0]["x"] = 3.5
+        s["nodes"][0]["x"] = 3.505
         self.assertEqual(js([("check", json.dumps(s))])[0]["error"], "SceneError")
 
     def test_foreign_tikz_is_refused(self):
@@ -114,10 +114,10 @@ class JsCore(unittest.TestCase):
     def test_malformed_scenes(self):
         """Wrong types everywhere, including keys that mean something to JavaScript."""
         rng, scenes = random.Random(7), [None, [], {}, 3, "x", {"version": 1}, {"version": 1, "nodes": {}, "edges": []}]
-        values = [None, True, False, 0, -1, 1.5, 501, "", "a", "a\n", "A", "#FFFFFF", "#FFFFFF\n", "thick", "->", "<->", "dotted", "bar", "hookleft", [[0, 0], [1, 1], [2, 0]], [[0, 0]], [[0, 0, 0], [1, 1]], [[0.5, 0], [1, 1], [2, 2]],
+        values = [None, True, False, 0, -1, 1.5, 0.65, 0.4, 0.655, 1e300, 501, "-|", "above", "", "a", "a\n", "A", "#FFFFFF", "#FFFFFF\n", "thick", "->", "<->", "dotted", "bar", "hookleft", [[0, 0], [1, 1], [2, 0]], [[0, 0]], [[0, 0, 0], [1, 1]], [[0.5, 0], [1, 1], [2, 2]], [[0.505, 0], [1, 1], [2, 2]],
                   [], {}, "x" * 120, "x" * 121, r"\Huge " + "x" * 120, r"\parbox{30mm}{" + "x" * 380 + "}", "x" * 401, "\U0001d6fc" * 400, "\U0001d6fc" * 401, "a\u2028b", "\\", "{", "}{", "٣", "constructor"]
         keys = ["id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill", "textcolor", "width", "rounded", "aspect", "pos", "dash", "double", "starttip", "endtip", "label", "label2", "points", "closed", "tension",
-                "from", "to", "arrow", "bend", "color", "dashed", "__proto__", "constructor", "toString"]
+                "from", "to", "arrow", "bend", "route", "loop", "color", "dashed", "__proto__", "constructor", "toString"]
         for _ in range(3000):
             s = gen.near(rng)
             objs = s["nodes"] + s["edges"] + s.get("curves", [])
@@ -135,15 +135,15 @@ class JsCore(unittest.TestCase):
 
     def test_python_string_traps(self):
         t = [tikz_node(x=x) for x in
-             ["-0", "0.1", "0.10", "00.3", "0.25", "50", "50.1", "٣", "۱٫۲", "۱.۲", "\U0001d7d9", "٣.٥", "1.", ".5", "+1", "1e1",
+             ["-0", "0.125", "0.1250", "0.1255", "-0.005", "0.1", "0.10", "00.3", "0.25", "50", "50.1", "٣", "۱٫۲", "۱.۲", "\U0001d7d9", "٣.٥", "1.", ".5", "+1", "1e1",
               "0." + "9" * 40, "0.1" + "0" * 40, "0.1" + "0" * 26 + "4", "0.1" + "0" * 26 + "6", "0.1" + "0" * 40 + "1", "²", "½"]]
         t += [tikz_node(f"[minimum width={w}cm]") for w in
               ["3", " 3", "3 ", "\u30003", "_1", "1_0", "1e1", "1E+1", "1e-1", "1e-2", "+3", "-3", "0", "0e-5", ".5", "5.", ".", "", "nan", "inf",
                "Infinity", "٣", "1e30", "1 0", "3e", "\ufeff3", "0x1"]]
         t += [tikz_node(o) for o in ["[]", "[ ]", "[draw,]", "[ draw , thick ]", "[draw,\u2003thick]", "[draw,\ufeffthick]", "[circle, ellipse]",
-                                     "[minimum size=3]", "[diamond, aspect=2]", "[diamond, aspect=1]", "[diamond, aspect=2.0]", "[diamond, aspect=.5]", "[diamond, aspect=0.4]", "[diamond, aspect=٢]", "[aspect=2]", "[draw=black, fill=white]", "[fill=constructor]", "[fill=c12345G]"]]
+                                     "[minimum size=3]", "[diamond, aspect=2]", "[diamond, aspect=1]", "[diamond, aspect=2.0]", "[diamond, aspect=.5]", "[diamond, aspect=0.4]", "[diamond, aspect=٢]", "[aspect=2]", "[draw=black, fill=white]", "[draw, line width=0.65pt]", "[draw, line width=0.4pt]", "[draw, line width=0.80pt]", "[draw, line width=1pt]", "[draw, line width=1]", "[draw, line width=.5pt]", "[draw, line width=0.655pt]", "[draw, dashed]", "[draw, dotted, dashed]", "[dashed]", "[inner sep=2.5pt]", "[inner sep=2.50pt]", "[inner sep=2.505pt]", "[inner sep=٣pt]", "[inner sep=003pt]", "[fill=constructor]", "[fill=c12345G]"]]
         t += [tikz_node(label=x) for x in ["", " ", "a{b}c", "a}b", "\\}", "\\", "\\\U0001d6fc}", "a;", "{}", "}; x", "a\\"]]
-        t += [tikz_edge(x) for x in ["-- (b);", "--  (b);", "-- (b) ;", "-- (b);\u2028", "to[bend left=30] (b);", "to[bend left=0] (b);",
+        t += [tikz_edge(x) for x in ["-- (b);", "-| (b);", "|- (b);", "|| (b);", "-| node[midway, auto] {l} (b);", "to[loop above] (a);", "to[loop above] (b);", "to[loop up] (a);", "to[loop above] node[midway, auto] {l} (a);", "--  (b);", "-- (b) ;", "-- (b);\u2028", "to[bend left=30] (b);", "to[bend left=0] (b);",
                                      "to[bend right=030] (b);", "to[bend right=٣٠] (b);", "to[bend left=91] (b);", "to[bend left=-3] (b);",
                                      "to[bend left=" + "9" * 400 + "] (b);", "-- node[midway, auto] {} (b);", "-- node[midway, auto] {l} (b);",
                                      "-- node[midway, auto] {l}(b);", "-- node[pos=0.3, auto] {l} (b);", "-- node[pos=0.30, auto] {l} (b);", "-- node[pos=0.5, auto] {l} (b);", "-- node[pos=0.05, auto] {l} (b);", "-- node[pos=0.04, auto] {l} (b);", "-- node[pos=0.٣, auto] {l} (b);", "-- node[pos=.3, auto] {l} (b);", "-- node[pos=0.305, auto] {l} (b);", "-- node[pos=0.3, auto] {} (b);", "-- node[midway] {l} (b);", "-- (a);", "-- (zz);", "-- (constructor);"]]
@@ -157,7 +157,7 @@ class JsCore(unittest.TestCase):
                                r"\fill[fill=black] plot[smooth cycle, tension=0.7] coordinates {(0,0) (1,1) (2,0)};", r"\fill plot[smooth cycle, tension=0.7] coordinates {(0,0) (1,1) (2,0)};",
                                r"\draw plot[smooth cycle, tension=0.7] coordinates {(0,0) (1,1)};", r"\draw[-{Bar}] plot[smooth cycle, tension=0.7] coordinates {(0,0) (1,1) (2,0)};",
                                r"\draw plot[smooth, tension=2.1] coordinates {(0,0) (1,1)};", r"\draw plot[smooth, tension=0.75] coordinates {(0,0) (1,1)};", r"\draw plot[smooth, tension=0.7] coordinates {(0,0)  (1,1)};",
-                               r"\draw[double] plot[smooth, tension=0.7] coordinates {(0,0) (1,1)};", r"\draw plot coordinates {(0,0) (1,1)};", r"\draw plot[smooth, tension=0.7] coordinates {(0,0) (1,1.55)};")]
+                               r"\draw[double] plot[smooth, tension=0.7] coordinates {(0,0) (1,1)};", r"\draw plot coordinates {(0,0) (1,1)};", r"\draw (0,0) -- (1,1);", r"\draw (0,0) -- (1,1) -- cycle;", r"\fill[fill=black] (0,0) -- (1,1) -- (2,0) -- cycle;", r"\draw[->] (0,0) -- (1,1) -- (2,0);", r"\draw (0,0);", r"\draw (0,0) -- cycle;", r"\draw (0,0)-- (1,1);", r"\draw (0,0) -- (1,1) --cycle;", r"\draw plot[smooth cycle, tension=0] coordinates {(0,0) (1,1) (2,0)};", r"\draw plot[smooth, tension=0.7] coordinates {(0,0) (1,1.55)};")]
         t += [body(r"\node (a) at (0,0) {};", r"\draw plot[smooth, tension=0.7] coordinates {(0,0) (1,1)};")]
         t += [tikz_edge(x) for x in ["-- node[midway, auto] {l} node[midway, auto, swap] {m} (b);", "-- node[midway, auto, swap] {m} (b);", "-- node[midway, auto] {l} node[pos=0.3, auto, swap] {m} (b);",
                                      "-- node[pos=0.3, auto] {l} node[pos=0.3, auto, swap] {m} (b);", "-- node[midway, auto] {l} node[midway, auto, swap] {} (b);"]]

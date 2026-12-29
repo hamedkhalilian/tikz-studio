@@ -6,7 +6,7 @@ parse.py invert it exactly.
 """
 from __future__ import annotations
 
-from .model import BEGIN, END, HEADER, NAMED, TIPS, color_name, mm_to_cm, percent, validate
+from .model import BEGIN, END, HEADER, NAMED, TIPS, color_name, mm_to_cm, percent, pt_text, validate
 
 PREAMBLE = (
     "\\documentclass[tikz,border=4pt]{standalone}\n"
@@ -49,17 +49,27 @@ def _custom_colours(scene):
     return used - set(NAMED)
 
 
+def _stroke(o):
+    """Width and dashes, as options."""
+    width = o.get("width")
+    return ([] if width is None else [width] if isinstance(width, str) else [f"line width={pt_text(width)}pt"]) \
+        + ["dashed"] * ("dashed" in o) + [o[f] for f in ("dash",) if f in o]
+
+
 def _curve(c):
     opts = [_tips(c)] if "arrow" in c else []
     if c.get("draw", "#000000") != "#000000":
         opts.append(f"draw={color_name(c['draw'])}")
     if "fill" in c:
         opts.append(f"fill={color_name(c['fill'])}")
-    opts += [c[f] for f in ("width",) if f in c] + ["dashed"] * ("dashed" in c) + [c[f] for f in ("dash",) if f in c]
+    opts += _stroke(c)
     o = f"[{', '.join(opts)}]" if opts else ""
-    points = " ".join(f"({mm_to_cm(x)},{mm_to_cm(y)})" for x, y in c["points"])
-    return (f"\\{'draw' if 'draw' in c else 'fill'}{o} plot[smooth{' cycle' * ('closed' in c)}, tension={mm_to_cm(c.get('tension', 7))}]"
-            f" coordinates {{{points}}};")
+    points = [f"({mm_to_cm(x)},{mm_to_cm(y)})" for x, y in c["points"]]
+    verb = "\\draw" if "draw" in c else "\\fill"
+    if c.get("tension") == 0:
+        return f"{verb}{o} {' -- '.join(points + ['cycle'] * ('closed' in c))};"
+    return (f"{verb}{o} plot[smooth{' cycle' * ('closed' in c)}, tension={mm_to_cm(c.get('tension', 7))}]"
+            f" coordinates {{{' '.join(points)}}};")
 
 
 def round_ends(e, points) -> bool:
@@ -81,8 +91,7 @@ def _node(n):
         opts.append(f"fill={color_name(n['fill'])}")
     if "textcolor" in n:
         opts.append(f"text={color_name(n['textcolor'])}")
-    if "width" in n:
-        opts.append(n["width"])
+    opts += _stroke(n)
     if n.get("rounded"):
         opts.append("rounded corners")
     w, h = n.get("minw"), n.get("minh")
@@ -94,7 +103,7 @@ def _node(n):
         if h is not None:
             opts.append(f"minimum height={mm_to_cm(h)}cm")
     if "pad" in n:
-        opts.append(f"inner sep={n['pad']}pt")
+        opts.append(f"inner sep={pt_text(n['pad'])}pt")
     o = f"[{', '.join(opts)}]" if opts else ""
     return (f"\\node{o} ({n['id']}) at ({mm_to_cm(n['x'])},{mm_to_cm(n['y'])})"
             f" {{{n.get('label', '')}}};")
@@ -116,20 +125,17 @@ def _edge(e, points=frozenset()):
         opts.append(_tips(e))
     if "color" in e:
         opts.append(f"draw={color_name(e['color'])}")
-    if "width" in e:
-        opts.append(e["width"])
-    if e.get("dashed"):
-        opts.append("dashed")
-    if "dash" in e:
-        opts.append(e["dash"])
+    opts += _stroke(e)
     if e.get("double"):
         opts.append("double")
     if round_ends(e, points):
         opts.append("line cap=round")
     o = f"[{', '.join(opts)}]" if opts else ""
     b = e.get("bend")
-    if b is None:
-        conn = "--"
+    if "loop" in e:
+        conn = f"to[loop {e['loop']}]"
+    elif b is None:
+        conn = e.get("route", "--")
     elif b > 0:
         conn = f"to[bend left={b}]"
     else:
