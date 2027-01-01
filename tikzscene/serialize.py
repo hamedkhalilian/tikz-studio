@@ -6,7 +6,7 @@ parse.py invert it exactly.
 """
 from __future__ import annotations
 
-from .model import BEGIN, END, HEADER, NAMED, TIPS, color_name, mm_to_cm, percent, pt_text, validate
+from .model import BEGIN, END, HEADER, NAMED, TIPS, color_name, mm_to_cm, percent, pt_text, signed, validate
 
 PREAMBLE = (
     "\\documentclass[tikz,border=4pt]{standalone}\n"
@@ -57,16 +57,28 @@ def _stroke(o):
         + ["dashed"] * ("dashed" in o) + [o[f] for f in ("dash",) if f in o]
 
 
+def _rounded(o):
+    r = o.get("rounded")
+    return [] if r is None else ["rounded corners"] if r is True else [f"rounded corners={pt_text(r)}pt"]
+
+
 def _curve(c):
     opts = [_tips(c)] if "arrow" in c else []
     if c.get("draw", "#000000") != "#000000":
         opts.append(f"draw={color_name(c['draw'])}")
     if "fill" in c:
         opts.append(f"fill={color_name(c['fill'])}")
-    opts += _stroke(c)
+    if "opacity" in c:
+        opts.append(f"{'fill ' * ('fill' in c)}opacity={percent(c['opacity'])}")
+    opts += _stroke(c) + _rounded(c)
     o = f"[{', '.join(opts)}]" if opts else ""
     points = [f"({mm_to_cm(x)},{mm_to_cm(y)})" for x, y in c["points"]]
     verb = "\\draw" if "draw" in c else "\\fill"
+    if "handles" in c:
+        path = points[0]
+        for q, to in zip(c["handles"], points[1:] + ["cycle"]):
+            path += f" -- {to}" if q is None else " .. controls ({},{}) and ({},{}) .. ".format(*map(mm_to_cm, q)) + to
+        return f"{verb}{o} {path};"
     if c.get("tension") == 0:
         return f"{verb}{o} {' -- '.join(points + ['cycle'] * ('closed' in c))};"
     return (f"{verb}{o} plot[smooth{' cycle' * ('closed' in c)}, tension={mm_to_cm(c.get('tension', 7))}]"
@@ -90,11 +102,12 @@ def _node(n):
         opts.append("draw" if n["draw"] == "#000000" else f"draw={color_name(n['draw'])}")
     if "fill" in n:
         opts.append(f"fill={color_name(n['fill'])}")
+    if "opacity" in n:
+        opts += [f"fill opacity={percent(n['opacity'])}", "text opacity=1"]
     if "textcolor" in n:
         opts.append(f"text={color_name(n['textcolor'])}")
     opts += _stroke(n)
-    if n.get("rounded"):
-        opts.append("rounded corners")
+    opts += ["double"] * ("double" in n) + _rounded(n)
     w, h = n.get("minw"), n.get("minh")
     if w is not None and w == h:
         opts.append(f"minimum size={mm_to_cm(w)}cm")
@@ -105,6 +118,10 @@ def _node(n):
             opts.append(f"minimum height={mm_to_cm(h)}cm")
     if "pad" in n:
         opts.append(f"inner sep={pt_text(n['pad'])}pt")
+    if "rotate" in n:
+        opts.append(f"rotate={signed(n['rotate'])}")
+    if "scale" in n:
+        opts.append(f"scale={pt_text(n['scale'])}")
     o = f"[{', '.join(opts)}]" if opts else ""
     return (f"\\node{o} ({n['id']}) at ({mm_to_cm(n['x'])},{mm_to_cm(n['y'])})"
             f" {{{n.get('label', '')}}};")
@@ -120,29 +137,38 @@ def _tips(e):
     return f"{start}-{end}"
 
 
+def way(e) -> str:
+    """What stands between the two ends."""
+    b = e.get("bend")
+    if "loop" in e:
+        how = [f"loop {e['loop']}"]
+    elif "out" in e:
+        how = [f"out={signed(e['out'])}", f"in={signed(e['in'])}"] + ["loop"] * (e["from"] == e["to"] and "loose" not in e)
+    elif b is None:
+        return e.get("route", "--")
+    else:
+        how = [f"bend {'left' if b > 0 else 'right'}={abs(b)}"]
+    if "loose" in e:
+        how.append(f"looseness={pt_text(e['loose'])}")
+    return f"to[{', '.join(how)}]"
+
+
 def _edge(e, points=frozenset()):
     opts = []
     if "arrow" in e:
         opts.append(_tips(e))
     if "color" in e:
         opts.append(f"draw={color_name(e['color'])}")
-    opts += _stroke(e)
+    if "opacity" in e:
+        opts.append(f"opacity={percent(e['opacity'])}")
+    opts += _stroke(e) + _rounded(e)
     if e.get("double"):
         opts.append("double")
     if round_ends(e, points):
         opts.append("line cap=round")
     o = f"[{', '.join(opts)}]" if opts else ""
-    b = e.get("bend")
-    if "loop" in e:
-        conn = f"to[loop {e['loop']}]"
-    elif b is None:
-        conn = e.get("route", "--")
-    elif b > 0:
-        conn = f"to[bend left={b}]"
-    else:
-        conn = f"to[bend right={-b}]"
     where = f"pos={percent(e['pos'])}" if "pos" in e else "midway"
     lab = f" node[{where}, auto] {{{e['label']}}}" if "label" in e else ""
     if "label2" in e:
         lab += f" node[{where}, auto, swap] {{{e['label2']}}}"
-    return f"\\draw{o} ({e['from']}) {conn}{lab} ({e['to']});"
+    return f"\\draw{o} ({e['from']}) {way(e)}{lab} ({e['to']});"

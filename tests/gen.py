@@ -8,8 +8,8 @@ from __future__ import annotations
 import math
 import random
 
-from tikzscene.model import (ARROWS, ASPECT, BEND_MAX, CURVE_LIMIT_PT, DASHES, LABEL_MAX, LINE_MAX, LINE_WIDTH, LOOPS, PAD_MAX, POS,
-                             ROUTES, SHAPES, SIZE_MAX, SIZE_MIN, TIPS, WIDTH, WIDTHS, XY_MAX, curve_gap_pt)
+from tikzscene.model import (ARROWS, ASPECT, BEND_MAX, CURVE_LIMIT_PT, DASHES, LABEL_MAX, LINE_MAX, LINE_WIDTH, LOOPS, LOOSE, OPACITY, PAD_MAX, POS, RADIUS,
+                             ROUTES, SCALE, SHAPES, SIZE_MAX, SIZE_MIN, TIPS, WIDTH, WIDTHS, XY_MAX, curve_gap_pt, curve_span_pt)
 
 _TOKENS = ["a", "Q", "7", " ", "-", "(1)", "W", r"\%", r"\#", r"\&", r"$x^2$",
            r"$\Delta r_t$", r"\textbf{b}", r"{\itshape c}"]
@@ -25,7 +25,7 @@ def _num(rng, lo, hi):
     """Mostly whole, else with one or two decimals."""
     if rng.random() < 0.6:
         return _int(rng, math.ceil(lo), hi)
-    v = rng.choice([lo, rng.randint(round(lo * 100), hi * 100) / 100, rng.randint(round(lo * 10), hi * 10) / 10])
+    v = rng.choice([lo, rng.randint(round(lo * 100), hi * 100) / 100, rng.randint(math.ceil(lo * 10), hi * 10) / 10])
     return int(v) if v == int(v) else v
 
 
@@ -34,6 +34,18 @@ def width(rng):
         return rng.choice(WIDTHS)
     v = _num(rng, *WIDTH)
     return 3 if v in LINE_WIDTH.values() else v
+
+
+def other(rng, lo, hi, *not_these):
+    """A number in the range that is none of the defaults."""
+    while True:
+        v = _num(rng, lo, hi)
+        if v not in not_these:
+            return v
+
+
+def radius(rng):
+    return True if rng.random() < 0.5 else other(rng, *RADIUS, 4)
 
 
 def dashes(rng, o):
@@ -92,8 +104,16 @@ def node(rng, nid):
     if "draw" in n and rng.random() < 0.5:
         n["width"] = width(rng)
         dashes(rng, n)
+        if "dashed" not in n and "dash" not in n and rng.random() < 0.3:
+            n["double"] = True
+    if "fill" in n and rng.random() < 0.2:
+        n["opacity"] = _int(rng, *OPACITY)
+    if rng.random() < 0.2:
+        n["rotate"] = other(rng, -179, 180, 0)
+    if rng.random() < 0.2:
+        n["scale"] = other(rng, *SCALE, 1)
     if shape == "rectangle" and rng.random() < 0.5:
-        n["rounded"] = True
+        n["rounded"] = radius(rng)
     if shape == "diamond" and rng.random() < 0.6:
         n["aspect"] = rng.choice([*ASPECT, 20, 9, 11, rng.randint(11, ASPECT[1])])
     if rng.random() < 0.7:
@@ -105,12 +125,22 @@ def edge(rng, a, b):
     e = {"from": a["id"], "to": b["id"]}
     if rng.random() < 0.7:
         e["arrow"] = rng.choice(ARROWS)
-    if a is b:
+    if a is b and rng.random() < 0.7:
         e["loop"] = rng.choice([*LOOPS])
+    elif (a is b or rng.random() < 0.3) and curve_span_pt(e, a, b) <= CURVE_LIMIT_PT:
+        e["out"], e["in"] = other(rng, -180, 180, -180), other(rng, -180, 180, -180)
+    elif a is b:
+        e["loop"] = "above"
     elif rng.random() < 0.2:
         e["route"] = rng.choice(ROUTES)
+        if rng.random() < 0.5:
+            e["rounded"] = radius(rng)
     elif rng.random() < 0.5 and max(curve_gap_pt(a, b)) <= CURVE_LIMIT_PT:
         e["bend"] = rng.choice([1, BEND_MAX, rng.randint(1, BEND_MAX)]) * rng.choice([1, -1])
+    if e.keys() & {"bend", "loop", "out"} and rng.random() < 0.4:
+        e["loose"] = other(rng, *LOOSE, 8 if a is b else 1)
+        if curve_span_pt(e, a, b) > CURVE_LIMIT_PT:
+            del e["loose"]
     if rng.random() < 0.5:
         e["color"] = colour(rng, black_ok=False)
     if rng.random() < 0.3:
@@ -129,6 +159,8 @@ def edge(rng, a, b):
             e["label2"] = label(rng)
         if rng.random() < 0.5:
             e["pos"] = rng.choice([*POS, 10, 30, 49, 51, rng.randint(51, POS[1])])
+    elif rng.random() < 0.2:
+        e["opacity"] = _int(rng, *OPACITY)
     return e
 
 
@@ -138,8 +170,17 @@ def curve(rng):
         c["closed"] = True
     elif rng.random() < 0.3:
         c["points"] = c["points"][:2]
-    if rng.random() < 0.5:
-        c["tension"] = rng.choice([0, 0, 1, 5, 5.5, 6, 8, 10, 20])
+    if rng.random() < 0.3:
+        pieces = len(c["points"]) - ("closed" not in c)
+        c["handles"] = [[_num(rng, -XY_MAX, XY_MAX) for _ in range(4)] if i == 0 or rng.random() < 0.6 else None for i in range(pieces)]
+        if pieces > 1:
+            rng.shuffle(c["handles"])
+    elif rng.random() < 0.5:
+        c["tension"] = rng.choice([0, 0, 0, 1, 5, 5.5, 6, 8, 10, 20])
+        if c["tension"] == 0 and rng.random() < 0.5:
+            c["rounded"] = radius(rng)
+    if rng.random() < 0.2:
+        c["opacity"] = _int(rng, *OPACITY)
     if rng.random() < 0.5:
         c["fill"] = colour(rng)
     if "fill" not in c or rng.random() < 0.7:

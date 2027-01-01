@@ -54,6 +54,10 @@ SIZE_MIN = 0.1     # mm, minimum width / height
 SIZE_MAX = 300
 WIDTH = (0.05, 20) # pt, a line width that has no name
 BEND_MAX = 90      # degrees
+LOOSE = (0.1, 10)  # looseness of a bent edge; absent = 1, on a loop 8
+RADIUS = (0.1, 60) # pt, of round corners; `true` = 4, the TikZ default
+SCALE = (0.2, 10)  # of a node with everything in it; absent = 1
+OPACITY = (1, 99)  # percent; absent = not transparent
 LABEL_MAX = 400    # characters
 LINE_MAX = 120     # characters in one line of a label; TikZ overflows at some 16000pt
 PAD_MAX = 40       # pt, inner sep; absent = 3.333pt, the TikZ default
@@ -64,12 +68,13 @@ NAMED = {"#000000": "black", "#FFFFFF": "white"}    # unambiguous in xcolor
 NAMED_INV = {name: hex6 for hex6, name in NAMED.items()}
 
 NODE_KEYS = frozenset({"id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill",
-                       "textcolor", "width", "dashed", "dash", "rounded", "aspect", "label"})
-EDGE_KEYS = frozenset({"from", "to", "arrow", "bend", "route", "loop", "color", "width",
+                       "textcolor", "width", "dashed", "dash", "double", "rounded", "aspect", "rotate", "scale", "opacity", "label"})
+EDGE_KEYS = frozenset({"from", "to", "arrow", "bend", "out", "in", "loose", "route", "rounded", "loop", "opacity", "color", "width",
                        "dashed", "dash", "double", "starttip", "endtip", "label", "label2", "pos"})
 
 # A line through given places, open or closed; drawn behind the nodes. Tension 0: straight pieces.
-CURVE_KEYS = frozenset({"points", "closed", "tension", "draw", "fill", "width", "dashed", "dash", "arrow", "starttip", "endtip"})
+# With `handles` each piece has its own: [x1, y1, x2, y2], or null for a straight one.
+CURVE_KEYS = frozenset({"points", "handles", "rounded", "opacity", "closed", "tension", "draw", "fill", "width", "dashed", "dash", "arrow", "starttip", "endtip"})
 CURVE_POINTS = 60
 TENSION = (0, 20)  # tenths; absent = 7
 
@@ -111,6 +116,11 @@ def pt_text(v) -> str:
     """3 -> '3', 0.65 -> '0.65'."""
     q, r = divmod(_hundredths(v), 100)
     return str(q) + (f".{r:02d}".rstrip("0") if r else "")
+
+
+def signed(v) -> str:
+    """An angle: -30.5 -> '-30.5'."""
+    return "-" * (v < 0) + pt_text(v)
 
 
 def pt_number(s: str):
@@ -237,6 +247,9 @@ def node_extent_pt(n: dict) -> tuple:
     h = max(h, n.get("minh", 0) * PT_PER_MM)
     if n["shape"] == "circle":
         w = h = max(w, h)
+    w, h = w * n.get("scale", 1), h * n.get("scale", 1)
+    if "rotate" in n:
+        w = h = math.hypot(w, h)
     edge = 1.25 * line_width_pt(n)           # line width + outer sep; 2pt for ultra thick
     return w + edge, h + edge
 
@@ -249,6 +262,13 @@ def curve_gap_pt(a: dict, b: dict) -> tuple:
     wb, hb = node_extent_pt(b)
     return (abs(a["x"] - b["x"]) * PT_PER_MM + (wa + wb) / 2,
             abs(a["y"] - b["y"]) * PT_PER_MM + (ha + hb) / 2)
+
+
+def curve_span_pt(e: dict, a: dict, b: dict) -> float:
+    """The same for the whole curve: its control points lie 0.4 * looseness
+    times the gap away from the ends."""
+    loose = e.get("loose", 8 if a is b else 1)
+    return max(curve_gap_pt(a, b)) * max(1, 0.4 * loose if _is_num(loose) else 1)
 
 
 # --------------------------------------------------------------- validation
@@ -313,12 +333,24 @@ def _check_node(p, w, n, ids, good):
     if "textcolor" in n:
         _colour(p, f"{w}.textcolor", n["textcolor"], default="#000000")
     _check_stroke(p, w, n)
-    for f in ("width", "dashed", "dash"):
+    for f in ("width", "dashed", "dash", "double"):
         if f in n and "draw" not in n:
             p.append(f"{w}.{f}: needs 'draw' -- there is no border")
+    _check_double(p, w, n)
+    if "rotate" in n:
+        _angle(p, f"{w}.rotate", n["rotate"])
+        if n["rotate"] == 0:
+            p.append(f"{w}.rotate: 0 is the default -- omit the field")
+    if "scale" in n:
+        _num_in(p, f"{w}.scale", n["scale"], *SCALE)
+        if n["scale"] == 1:
+            p.append(f"{w}.scale: 1 is the default -- omit the field")
+    if "opacity" in n:
+        _int_in(p, f"{w}.opacity", n["opacity"], *OPACITY)
+        if "fill" not in n:
+            p.append(f"{w}.opacity: needs 'fill' -- it is the fill that is transparent")
     if "rounded" in n:
-        if n["rounded"] is not True:
-            p.append(f"{w}.rounded: store true or omit the field")
+        _radius(p, w, n)
         if n["shape"] != "rectangle":
             p.append(f"{w}.rounded: rectangles only")
     if "aspect" in n:
@@ -345,11 +377,13 @@ def _check_edge(p, w, e, ids, good):
             ends_ok = False    # node already reported; skip geometry
     if e["from"] == e["to"]:
         ends_ok = False
-        if "loop" not in e:
+        if "loop" not in e and "out" not in e:
             p.append(f"{w}.loop: a line from a node to itself needs a side: one of {tuple(LOOPS)}")
         for f in ("bend", "route", "label2"):
             if f in e:
                 p.append(f"{w}.{f}: not on a loop")
+        if "loop" in e and "out" in e:
+            p.append(f"{w}.loop: a side, or the directions 'out' and 'in', not both")
     elif "loop" in e:
         p.append(f"{w}.loop: only from a node to itself")
     if "loop" in e and not (isinstance(e["loop"], str) and e["loop"] in LOOPS):
@@ -359,6 +393,32 @@ def _check_edge(p, w, e, ids, good):
             p.append(f"{w}.route: one of {ROUTES} (omit for the straight way)")
         if "bend" in e:
             p.append(f"{w}.route: not together with 'bend'")
+    if "rounded" in e:
+        _radius(p, w, e)
+        if "route" not in e:
+            p.append(f"{w}.rounded: needs 'route' -- there is no corner")
+    if ("out" in e) != ("in" in e):
+        p.append(f"{w}.out: 'out' and 'in' go together")
+    for f in ("out", "in"):
+        if f in e:
+            _angle(p, f"{w}.{f}", e[f])
+            for g in ("bend", "route"):
+                if g in e:
+                    p.append(f"{w}.{f}: not together with '{g}'")
+    if "loose" in e:
+        _num_in(p, f"{w}.loose", e["loose"], *LOOSE)
+        if not {"bend", "out", "loop"} & set(e):
+            p.append(f"{w}.loose: needs a curve")
+        if e["loose"] == (8 if e["from"] == e["to"] else 1):
+            p.append(f"{w}.loose: {e['loose']} is the default here -- omit the field")
+    if "opacity" in e:
+        _int_in(p, f"{w}.opacity", e["opacity"], *OPACITY)
+        if "label" in e:
+            p.append(f"{w}.opacity: not with a label, which would fade, too")
+    if ("out" in e or "loop" in e and "loose" in e) and ends_ok:
+        gap = curve_span_pt(e, good[e["from"]], good[e["to"]])
+        if gap > CURVE_LIMIT_PT:
+            p.append(f"{w}.{'out' if 'out' in e else 'loose'}: the curve may span {gap:.0f}pt on one axis; TikZ overflows near 1024pt")
     if "arrow" in e and e["arrow"] not in ARROWS:
         p.append(f"{w}.arrow: one of {ARROWS} (omit for a plain line)")
     if "bend" in e:
@@ -367,9 +427,9 @@ def _check_edge(p, w, e, ids, good):
             p.append(f"{w}.bend: non-zero integer in [-{BEND_MAX}, {BEND_MAX}]"
                      " (omit for a straight edge)")
         elif ends_ok:
-            gx, gy = curve_gap_pt(good[e["from"]], good[e["to"]])
-            if max(gx, gy) > CURVE_LIMIT_PT:
-                p.append(f"{w}.bend: the curve may span {max(gx, gy):.0f}pt on one axis;"
+            gap = curve_span_pt(e, good[e["from"]], good[e["to"]])
+            if gap > CURVE_LIMIT_PT:
+                p.append(f"{w}.bend: the curve may span {gap:.0f}pt on one axis;"
                          f" TikZ overflows near 1024pt -- move the nodes closer"
                          " or make the edge straight")
     if "color" in e:
@@ -398,6 +458,21 @@ def _check_curve(p, w, c):
     if not (isinstance(c["points"], list) and least <= len(c["points"]) <= CURVE_POINTS
             and all(isinstance(q, list) and len(q) == 2 and all(_is_num(v) and abs(v) <= XY_MAX for v in q) for q in c["points"])):
         p.append(f"{w}.points: {least} to {CURVE_POINTS} pairs of mm within {XY_MAX}, with at most two decimals")
+    if "handles" in c:
+        count = (len(c["points"]) - ("closed" not in c)) if isinstance(c["points"], list) else -1
+        h = c["handles"]
+        if not (isinstance(h, list) and len(h) == count and any(q is not None for q in h)
+                and all(q is None or isinstance(q, list) and len(q) == 4 and all(_is_num(v) and abs(v) <= XY_MAX for v in q) for q in h)):
+            p.append(f"{w}.handles: for each piece null or four mm (x1, y1, x2, y2) within {XY_MAX}; not null for all of them")
+        for f in ("tension", "rounded"):
+            if f in c:
+                p.append(f"{w}.{f}: not together with 'handles'")
+    if "rounded" in c:
+        _radius(p, w, c)
+        if c.get("tension") != 0:
+            p.append(f"{w}.rounded: needs tension 0 -- a smooth line has no corners")
+    if "opacity" in c:
+        _int_in(p, f"{w}.opacity", c["opacity"], *OPACITY)
     if "tension" in c:
         _num_in(p, f"{w}.tension", c["tension"], *TENSION)
         if c["tension"] == 7:
@@ -434,20 +509,37 @@ def _check_stroke(p, w, e):
             p.append(f"{w}.dash: not together with 'dashed'")
 
 
-def _check_line(p, w, e):
-    _check_stroke(p, w, e)
+def _check_double(p, w, e):
     if "double" in e:
         if e["double"] is not True:
             p.append(f"{w}.double: store true or omit the field")
         for f in ("dashed", "dash", "starttip", "endtip"):
             if f in e:
                 p.append(f"{w}.double: not together with '{f}'")
+
+
+def _check_line(p, w, e):
+    _check_stroke(p, w, e)
+    _check_double(p, w, e)
     for f, with_it in (("starttip", ("<-", "<->")), ("endtip", ("->", "<->"))):
         if f in e:
             if not (isinstance(e[f], str) and e[f] in TIPS):
                 p.append(f"{w}.{f}: one of {tuple(TIPS)} (omit for Stealth)")
             if e.get("arrow") not in with_it:
                 p.append(f"{w}.{f}: 'arrow' has no tip at this end")
+
+
+def _radius(p, w, o):
+    if o["rounded"] is not True:
+        _num_in(p, f"{w}.rounded", o["rounded"], *RADIUS)
+        if o["rounded"] == 4:
+            p.append(f"{w}.rounded: 4pt is the default -- store true")
+
+
+def _angle(p, w, v):
+    _num_in(p, w, v, -180, 180)
+    if v == -180:
+        p.append(f"{w}: -180 is 180")
 
 
 def _fields(p, w, obj, allowed, required):

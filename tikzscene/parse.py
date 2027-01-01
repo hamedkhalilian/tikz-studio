@@ -9,7 +9,7 @@ import re
 
 from .model import (ARROWS, BEGIN, DASHES, END, LINE_WIDTH, NAMED_INV, ROUTES, TIPS, VERSION, WIDTHS,
                     cm_to_mm, color_hex, pt_number, validate)
-from .serialize import round_ends, wrap_document
+from .serialize import round_ends, way, wrap_document
 
 
 class NotOurDialect(ValueError):
@@ -20,12 +20,14 @@ _ID = r"[a-z][a-z0-9]*"
 _NUM = r"-?\d+(?:\.\d+)?"
 _COLOUR_RE = re.compile(r"\\definecolor\{c([0-9A-F]{6})\}\{HTML\}\{([0-9A-F]{6})\}")
 _NODE_RE = re.compile(rf"\\node(?:\[([^\]]*)\])? \(({_ID})\) at \(({_NUM}),({_NUM})\) (?=\{{)")
-_DRAW_RE = re.compile(rf"\\draw(?:\[((?:[^\]{{}}]|\{{[^{{}}]*\}})*)\])? \(({_ID})\) (--|-\||\|-|to\[bend (left|right)=(\d+)\]|to\[loop (above|right|below|left)\])")
+_DRAW_RE = re.compile(rf"\\draw(?:\[((?:[^\]{{}}]|\{{[^{{}}]*\}})*)\])? \(({_ID})\) (--|-\||\|-|to\[([^\]]*)\])")
 _TIPS_RE = re.compile(r"(?:\{([^{}]*)\})?-(?:\{([^{}]*)\})?")
 _TIP_NAMES = {tikz: name for name, tikz in TIPS.items()}
 _CURVE_RE = re.compile(rf"\\(draw|fill)(?:\[((?:[^\]{{}}]|\{{[^{{}}]*\}})*)\])? plot\[smooth( cycle)?, tension=({_NUM})\]"
                        rf" coordinates \{{(\({_NUM},{_NUM}\)(?: \({_NUM},{_NUM}\))*)\}};")
-_POLY_RE = re.compile(rf"\\(draw|fill)(?:\[((?:[^\]{{}}]|\{{[^{{}}]*\}})*)\])? (\({_NUM},{_NUM}\)(?: -- \({_NUM},{_NUM}\))*)( -- cycle)?;")
+_PAIR = rf"\({_NUM},{_NUM}\)"
+_PIECE = rf"(?: -- | \.\. controls {_PAIR} and {_PAIR} \.\. )(?:{_PAIR}|cycle(?=;))"
+_PATH_RE = re.compile(rf"\\(draw|fill)(?:\[((?:[^\]{{}}]|\{{[^{{}}]*\}})*)\])? ({_PAIR}(?:{_PIECE})*);")
 _CURVE_LINE = re.compile(r"\\(draw|fill)(\[.*\])? (plot|\([-0-9])")
 _POINT_RE = re.compile(rf"\\coordinate \(({_ID})\) at \(({_NUM}),({_NUM})\);")
 _SWAPPED = re.compile(r" node\[(?:midway|pos=0\.([0-9]{1,2})), auto, swap\] ")
@@ -117,6 +119,18 @@ def _pts(s):
         raise NotOurDialect(str(exc)) from None
 
 
+def _signed(s):
+    v = _pts(s[s[:1] == "-":] + "pt")
+    return -v if s[:1] == "-" else v
+
+
+def _percent(s):
+    m = re.fullmatch(r"0\.([0-9]{1,2})", s)
+    if not m:
+        raise NotOurDialect(f"expected a share like 0.3: {s!r}")
+    return int(m[1].ljust(2, "0"))
+
+
 def _length(v):
     if not v.endswith("cm"):
         raise NotOurDialect(f"expected a length in cm: {v!r}")
@@ -168,8 +182,18 @@ def _node(ln, defined):
             n["textcolor"] = _hex(o[5:], defined)
         elif _stroke_option(n, o):
             pass
-        elif o == "rounded corners":
-            n["rounded"] = True
+        elif _round_option(n, o):
+            pass
+        elif o == "double":
+            n["double"] = True
+        elif o.startswith("fill opacity=") and "text opacity=1" in _split(opts):
+            n["opacity"] = _percent(o[13:])
+        elif o == "text opacity=1" and "opacity" in n:
+            pass
+        elif o.startswith("rotate="):
+            n["rotate"] = _signed(o[7:])
+        elif o.startswith("scale="):
+            n["scale"] = _pts(o[6:] + "pt")
         elif o.startswith("minimum size="):
             n["minw"] = n["minh"] = _length(o[13:])
         elif o.startswith("minimum width="):
@@ -186,6 +210,16 @@ def _node(ln, defined):
     if label:
         n["label"] = label
     return n
+
+
+def _round_option(e, o) -> bool:
+    if o == "rounded corners":
+        e["rounded"] = True
+    elif o.startswith("rounded corners="):
+        e["rounded"] = _pts(o[16:])
+    else:
+        return False
+    return True
 
 
 def _stroke_option(e, o) -> bool:
@@ -232,18 +266,23 @@ def _named_tips(e, tips):
 
 
 def _curve(ln, defined):
-    m, straight = _CURVE_RE.fullmatch(ln), _POLY_RE.fullmatch(ln)
+    m, path, handles = _CURVE_RE.fullmatch(ln), _PATH_RE.fullmatch(ln), []
     if m:
         kind, opts, closed, tension, points = m.groups()
-    elif straight:
-        kind, opts, points, closed = straight.groups()
-        tension, points = "0", points.replace(" -- ", " ")
+    elif path:
+        kind, opts, points = path.groups()
+        closed, tension = points.endswith("cycle"), "0"
+        for h in re.findall(rf" -- | \.\. controls \(({_NUM}),({_NUM})\) and \(({_NUM}),({_NUM})\) \.\. ", points):
+            handles.append([_mm(v) for v in h] if h[0] else None)
+        points = " ".join(re.findall(rf"(?:^| -- | \.\. )({_PAIR})", points))
     else:
         raise NotOurDialect(f"not a TikZ Studio curve: {ln}")
     c = {"points": [[_mm(v) for v in q.split(",")] for q in points[1:-1].split(") (")]}
     if closed:
         c["closed"] = True
-    if _mm(tension) != 7:
+    if any(handles):
+        c["handles"] = handles
+    elif _mm(tension) != 7:
         c["tension"] = _mm(tension)
     if kind == "draw":
         c["draw"] = "#000000"
@@ -253,7 +292,9 @@ def _curve(ln, defined):
             c["draw"] = _hex(o[5:], defined)
         elif o.startswith("fill="):
             c["fill"] = _hex(o[5:], defined)
-        else:
+        elif o.startswith("fill opacity=" if "fill" in c else "opacity="):
+            c["opacity"] = _percent(o.split("=")[1])
+        elif not _round_option(c, o):
             tips = _line_option(c, o) or tips
     _named_tips(c, tips)
     return c
@@ -263,7 +304,7 @@ def _edge(ln, defined):
     m = _DRAW_RE.match(ln)
     if not m:
         raise NotOurDialect(f"not a TikZ Studio edge: {ln}")
-    opts, src, conn, side, deg, loop = m.groups()
+    opts, src, conn, how = m.groups()
     rest, label = ln[m.end():], None
     at = _EDGE_LABEL.match(rest)
     if at:
@@ -283,18 +324,32 @@ def _edge(ln, defined):
     if not t:
         raise NotOurDialect(f"unexpected edge ending: {rest!r}")
     e = {"from": src, "to": t.group(1)}
-    if deg is not None:
-        e["bend"] = int(deg) if side == "left" else -int(deg)
-    if loop:
-        e["loop"] = loop
     if conn in ROUTES:
         e["route"] = conn
+    for o in _split(how):
+        f, _, v = o.partition("=")
+        if f in ("bend left", "bend right") and re.fullmatch("[0-9]{1,3}", v):
+            e["bend"] = int(v) if f == "bend left" else -int(v)
+        elif f in ("out", "in"):
+            e[f] = _signed(v)
+        elif f == "looseness":
+            e["loose"] = _pts(v + "pt")
+        elif f[:5] == "loop " and not v:
+            e["loop"] = f[5:]
+        elif o != "loop":
+            raise NotOurDialect(f"unknown option {o!r}")
+    if how is not None and ("out" in e) != ("in" in e) or how is not None and e.get("bend") != 0 and way(e) != conn:
+        raise NotOurDialect(f"not as we would write it: {conn}")
     tips, rounded = None, False
     for o in _split(opts):
         if o.startswith("draw="):
             e["color"] = _hex(o[5:], defined)
         elif o == "line cap=round":
             rounded = True
+        elif o.startswith("opacity="):
+            e["opacity"] = _percent(o[8:])
+        elif _round_option(e, o):
+            pass
         elif o == "double":
             e["double"] = True
         else:

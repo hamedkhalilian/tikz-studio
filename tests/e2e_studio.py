@@ -945,6 +945,106 @@ def check_curves(s):
     s.load({"version": 1, "nodes": [], "edges": []})
 
 
+def check_free_ways_and_turns(s):
+    """A direction at each end, looseness, corners, opacity, turned and scaled nodes, handles."""
+    p = s.page
+    box = lambda i, x, y, **k: {"id": i, "shape": "rectangle", "x": x, "y": y, "draw": "#000000", "minw": 20, "minh": 10, **k}
+    put = lambda name, text: (p.get_by_label(name, exact=True).fill(text), p.keyboard.press("Enter"))
+    edge = lambda: s.scene()["edges"][0]
+    s.load({"version": 1, "nodes": [box("a", -40, 0), box("b", 40, 0)], "edges": [{"from": "a", "to": "b", "arrow": "->"}]})
+    s.js("select([], [0])")
+    p.get_by_role("button", name="Free curve: a direction at each end").click()
+    eq(edge(), {"from": "a", "to": "b", "arrow": "->", "out": 30, "in": 150}, "from a straight line: a swing to the left")
+    put("Leaves at", "90")
+    put("Arrives at", "180")
+    put("Swing", "1,5")
+    ok("(a) to[out=90, in=180, looseness=1.5] (b);" in s.code(), "in the code")
+    put("Arrives at", "181")
+    ok("180" in p.locator("#inspector").inner_text(), "too far round: explained")
+    p.keyboard.press("Escape")
+    x, y = s.handle("out")
+    s.drag((x, y), (-40, -30))
+    eq(edge()["out"], -90, "the handle sets the direction")
+    ok(edge()["loose"] != 1.5, "and the swing")
+    p.get_by_role("button", name="Reverse").click()
+    eq((edge()["out"], edge()["in"]), (180, -90), "told from the other end")
+    p.get_by_role("button", name="Right angle: across first").click()
+    ok(not {"out", "in", "loose"} & set(edge()), "a right angle has no directions")
+    put("Corners", "3")
+    ok("rounded corners=3pt" in s.code(), "but corners")
+    put("Opacity", "40")
+    eq((edge()["rounded"], edge()["opacity"]), (3, 40), "stored")
+    p.get_by_label("Label", exact=True).fill("x")
+    ok("opacity" not in edge(), "a label would fade, too: full colour again")
+    p.keyboard.press("Escape")
+    p.get_by_label("To", exact=True).select_option("b")
+    p.get_by_role("button", name="Free loop: a direction at each end").click()
+    eq((edge()["out"], edge()["in"], "loop" in edge()), (105, 75, False), "the loop as it was, now with directions")
+    ok("to[out=105, in=75, loop]" in s.code(), "in the code")
+    p.get_by_label("To", exact=True).select_option("a")
+    eq(from_tikz(s.code()), s.scene(), "code and canvas agree")
+
+    s.load({"version": 1, "nodes": [box("a", 0, 0, fill="#E6C891", minw=60, label="$x$")], "edges": []})
+    s.click(0, 0)
+    ok(p.locator("[data-handle=e]").count(), "handles to resize")
+    put("Turn", "90")
+    eq((s.node("a")["rotate"], p.locator("[data-handle=e]").count()), (90, 0), "turned: none")
+    p.keyboard.press("Escape")
+    p.keyboard.press("Escape")
+    s.js("select()")
+    s.click(0, 25)
+    eq(s.js("[...selNodes]"), ["a"], "it is picked where it is drawn")
+    s.js("select()")
+    s.click(25, 0)
+    eq(s.js("[...selNodes]"), [], "and not where it was")
+    s.click(0, 0)
+    put("Scale", "0.5")
+    put("Opacity", "30")
+    put("Corners", "4")
+    p.get_by_label("Style").select_option("double")
+    eq({k: v for k, v in s.node("a").items() if k in ("rotate", "scale", "opacity", "rounded", "double")}, {"rotate": 90, "scale": 0.5, "opacity": 30, "rounded": True, "double": True}, "all of it stored")
+    p.get_by_label("Fill on").uncheck()
+    ok("opacity" not in s.node("a"), "nothing to be transparent")
+    put("Turn", "0")
+    put("Scale", "1")
+    ok(not {"rotate", "scale"} & set(s.node("a")), "the defaults are not stored")
+    eq(from_tikz(s.code()), s.scene(), "code and canvas agree")
+
+    curve = lambda: s.scene()["curves"][0]
+    s.load({"version": 1, "nodes": [], "edges": [], "curves": [{"points": [[-40, 0], [0, 30], [40, 0]], "draw": "#000000"}]})
+    s.js("select([], [], [0])")
+    before = s.js("curvePathOf(scene.curves[0], curveSegments(scene.curves[0]))")
+    p.get_by_label("Handles").check()
+    after = s.js("curvePathOf(scene.curves[0], curveSegments(scene.curves[0]))")
+    nums = lambda d: [float(v) for v in re.findall(r"-?[\d.]+", d)]
+    ok(max(abs(a - b) for a, b in zip(nums(before), nums(after))) < 0.03, "the same line, now with handles")
+    ok(" .. controls (" in s.code(), "in the code")
+    h = curve()["handles"][0]
+    s.drag(h[:2], (-40, 25))
+    eq(curve()["handles"][0][:2], [-40, 25], "a handle is pulled")
+    h = curve()["handles"]
+    s.drag((0, 30), (0, 40))
+    eq((curve()["points"][1], curve()["handles"][0][2:], curve()["handles"][1][:2]), ([0, 40], [h[0][2], h[0][3] + 10], [h[1][0], h[1][1] + 10]), "a point takes its handles with it")
+    h = curve()["handles"]
+    p.keyboard.press("Shift+ArrowRight")
+    eq(curve()["handles"], [[round(v + (k % 2 == 0), 2) for k, v in enumerate(q)] for q in h], "moved as a whole")
+    m = s.js("curvePoint(curveSegments(scene.curves[0])[0], 0.5)")
+    s.drag((m["x"], m["y"]), (-20, 20))
+    eq((len(curve()["points"]), len(curve()["handles"])), (4, 3), "one point more")
+    p.mouse.dblclick(*s.at(-20, 20))
+    eq((len(curve()["points"]), len(curve()["handles"])), (3, 2), "and one less")
+    p.get_by_label("Closed").check()
+    eq(curve()["handles"][2], None, "closed by a straight piece")
+    p.get_by_label("Closed").uncheck()
+    p.get_by_label("Handles").uncheck()
+    ok("handles" not in curve(), "smooth again")
+    s.js("commit(s => { s.curves[0].tension = 0; })")
+    put("Corners", "6")
+    eq(curve()["rounded"], 6, "round corners of a straight line")
+    eq(from_tikz(s.code()), s.scene(), "code and canvas agree")
+    s.load({"version": 1, "nodes": [], "edges": []})
+
+
 def check_tools_and_hints(s):
     p, tool = s.page, lambda name: s.page.locator(f".tool[data-tool={name}]")
     hint = p.locator("#hint")
@@ -1062,7 +1162,21 @@ def geometry_scenes():
     loops = {"version": 1, "nodes": corners["nodes"], "edges": [{"from": i, "to": i, "arrow": w, "loop": side, "label": "wide", **({"pos": t} if t != 50 else {}), "width": lw} for i, w, side, t, lw in
              [("a", "->", "above", 50, 0.65), ("a", "<-", "right", 20, "thick"), ("a", "<->", "below", 80, "thick"), ("a", "->", "left", 50, "thick"), ("b", "->", "above", 35, 1.5), ("b", "->", "left", 50, "very thin"),
               ("c", "->", "right", 50, "thick"), ("c", "<->", "below", 50, "thick"), ("d", "->", "above", 60, "thick"), ("d", "->", "right", 50, "thick"), ("p", "->", "above", 50, "thick"), ("m", "->", "left", 50, "thick")]]}
-    return [corners, loops, FIXTURE, free, blob, {"version": 1, "nodes": gems, "edges": places}, {"version": 1, "nodes": shapes, "edges": straight}, {"version": 1, "nodes": shapes, "edges": fan},
+    turned = {"version": 1, "nodes": [n("a", 0, 0, label="Turned", rotate=30), n("b", 60, 20, "ellipse", label="Wide text", rotate=-45.5, width="thick"), n("c", 110, 0, "diamond", aspect=20, label="$x_i$", rotate=120, width="ultra thick"),
+                                      n("d", 20, -45, "circle", label="$A$", scale=2, width="very thick"), n("e", 75, -40, label="small", scale=0.5, rotate=90, minw=30, minh=10, pad=8), n("f", 120, -45, minw=20, minh=10, rounded=9.5, fill="#E6C891", opacity=40),
+                                      n("g", -30, 50, minw=30, minh=12, rounded=True, scale=1.5, double=True, width="thick"), n("h", 68, 60, "circle", label="$q_f$", double=True), {"id": "t", "shape": "rectangle", "x": 100, "y": 50, "rotate": -60, "scale": 1.4, "label": "only text"}],
+              "edges": [{"from": a, "to": b, "arrow": "->", "label": "yes"} for a, b in ("ab", "bc", "de", "ef", "gh", "ca")] + [{"from": a, "to": b, "arrow": "<->", "bend": v, "width": "thick"} for a, b, v in (("a", "d", 30), ("b", "e", -40), ("c", "f", 20), ("e", "c", 60), ("h", "b", 15))]
+                       + [{"from": "a", "to": "g", "route": "-|", "rounded": True}, {"from": "b", "to": "h", "route": "|-", "rounded": 9, "arrow": "->"}, {"from": "a", "to": "e", "arrow": "->", "route": "|-", "rounded": 6.5, "width": "thick"},
+                          {"from": "a", "to": "b", "out": 90, "in": 180, "arrow": "->"}, {"from": "c", "to": "b", "out": 90, "in": 0, "loose": 2, "opacity": 50}, {"from": "d", "to": "e", "out": -60, "in": -120.5, "loose": 0.6, "arrow": "<->", "width": "thick"},
+                          {"from": "f", "to": "f", "out": 30, "in": -30, "loose": 4, "arrow": "->"}, {"from": "a", "to": "a", "out": 150, "in": 100, "arrow": "->"}, {"from": "h", "to": "h", "loop": "above", "loose": 5, "arrow": "->"},
+                          {"from": "g", "to": "h", "bend": 40, "loose": 2.5, "arrow": "->", "label": "far", "pos": 30}, {"from": "c", "to": "c", "loop": "right", "arrow": "->"}]}
+    paths = {"version": 1, "nodes": [n("a", 0, 0, label="A")], "edges": [], "curves": [
+        {"points": [[10, 0], [40, 20], [70, 0]], "handles": [[10, 15, 25, 20], [55, 20, 70, 15]], "draw": "#000000", "arrow": "<->", "width": "thick"},
+        {"points": [[10, 30], [40, 50], [70, 30], [90, 60]], "handles": [None, [55, 60, 70, 45], None], "draw": "#000000", "arrow": "<->"},
+        {"points": [[10, -30], [40, -10], [70, -30]], "handles": [[10, -20, 30, -10], None, [50, -45, 20, -40]], "closed": True, "draw": "#000000", "fill": "#E8EDF4", "opacity": 30},
+        {"points": [[10, -60], [40, -40], [70, -60]], "closed": True, "tension": 0, "rounded": True, "draw": "#000000"}, {"points": [[80, -60], [80, -30], [110, -30], [120, -50]], "tension": 0, "rounded": 12.5, "draw": "#000000", "arrow": "->", "opacity": 60},
+        {"points": [[80, 0], [110, 0], [110, 20], [80, 20]], "closed": True, "tension": 0, "rounded": 8, "fill": "#C0C0C0"}]}
+    return [turned, paths, corners, loops, FIXTURE, free, blob, {"version": 1, "nodes": gems, "edges": places}, {"version": 1, "nodes": shapes, "edges": straight}, {"version": 1, "nodes": shapes, "edges": fan},
             {"version": 1, "nodes": ring, "edges": spokes},
             {"version": 1, "nodes": [n("p", -30, 0, "circle"), n("q", 30, 1, fill="#C0C0C0", minw=1), n("s", 0, 31, label="$C+N$")],
              "edges": [{"from": "p", "to": "q", "bend": -30}, {"from": "p", "to": "s", "arrow": "->", "label": "up"}, {"from": "q", "to": "s", "arrow": "<-", "bend": 60}]}]
@@ -1095,6 +1209,8 @@ def truth(scene, workdir):
 
     def line_and_tips(e):
         line, tips = points(next(paths)), []
+        if e.get("double"):
+            next(paths)                                                  # the white line inside
         for _ in range({"<->": 2}.get(e.get("arrow"), int("arrow" in e))):
             tip = next(paths)
             tips.append(tip_point(points(tip), tip.linewidth * PT_MM))
@@ -1103,7 +1219,10 @@ def truth(scene, workdir):
     for n in scene["nodes"]:
         if "draw" in n or "fill" in n:
             o = next(paths)
-            nodes.append((n["id"], (*to_mm((o.x0, o.y0)), *to_mm((o.x1, o.y1)))))
+            if n.get("double"):
+                next(paths)
+            xs, ys = zip(*points(o)) if "rotate" in n else zip(to_mm((o.x0, o.y0)), to_mm((o.x1, o.y1)))
+            nodes.append((n["id"], (min(xs), min(ys), max(xs), max(ys))))
     for e in scene["edges"]:
         edges.append(line_and_tips(e))
     ok(next(paths, None) is None, "every path in the PDF accounted for")
@@ -1127,16 +1246,17 @@ def canvas_geometry(s, scene):
     """The same quantities, read back from the SVG elements on the page."""
     s.load(scene)
     raw = s.js("""() => {
-      const mm = (x, y) => [x / 4, -y / 4], num = (e, a) => Number(e.getAttribute(a));
+      const world = document.getElementById('world').getCTM().inverse(), mm = (x, y) => [x / 4, -y / 4];
+      const from = (e, x, y) => { const p = new DOMPoint(x, y).matrixTransform(world.multiply(e.getCTM())); return mm(p.x, p.y); }, box = P => [Math.min(...P.map(p => p[0])), Math.min(...P.map(p => p[1])), Math.max(...P.map(p => p[0])), Math.max(...P.map(p => p[1]))];
+      const num = (e, a) => Number(e.getAttribute(a));
       const nodes = [...document.querySelectorAll('.node')].filter(g => g.querySelector('.shape')).map(g => {
         const e = g.querySelector('.shape');
         if (e.tagName === 'polygon') {
-          const v = e.getAttribute('points').split(' ').map(p => mm(...p.split(',').map(Number)));
-          return [g.getAttribute('data-node'), [v[2][0], v[3][1], v[0][0], v[1][1]]];
+          return [g.getAttribute('data-node'), box(e.getAttribute('points').split(' ').map(p => from(e, ...p.split(',').map(Number))))];
         }
         const [x, y, w, h] = e.tagName === 'rect' ? [num(e,'x'), num(e,'y'), num(e,'width'), num(e,'height')]
           : [num(e,'cx') - num(e,'rx'), num(e,'cy') - num(e,'ry'), 2 * num(e,'rx'), 2 * num(e,'ry')];
-        return [g.getAttribute('data-node'), [...mm(x, y + h), ...mm(x + w, y)]];
+        return [g.getAttribute('data-node'), box([[x, y], [x + w, y], [x, y + h], [x + w, y + h]].map(p => from(e, ...p)))];
       });
       const edges = [...document.querySelectorAll('.curve, .edge')].map(g => {
         const v = g.querySelector('.line').getAttribute('d').match(/-?[\\d.]+/g).map(Number), pts = [];
@@ -1145,7 +1265,7 @@ def canvas_geometry(s, scene):
       });
       const labels = [...document.querySelectorAll('#world .lbl')].map(g => {
         const t = g.querySelector('text');
-        return [mm(num(t, 'x'), num(t, 'y')), [...g.textContent.replace(/\\s/g, '')].length];
+        return [from(t.parentNode, num(t, 'x'), num(t, 'y')), [...g.textContent.replace(/\\s/g, '')].length];
       });
       return [nodes, edges, labels];
     }""")
@@ -1175,7 +1295,10 @@ def check_geometry(s):
             t_nodes, t_edges, glyphs = truth(scene, Path(d))
             c_nodes, c_edges, labels = canvas_geometry(s, scene)
             eq([n for n, _ in t_nodes], [n for n, _ in c_nodes], "same nodes drawn")
+            round_ones = {n["id"] for n in scene["nodes"] if "rotate" in n and n["shape"] == "ellipse"}
             for (nid, t), (_, c) in zip(t_nodes, c_nodes):
+                if nid in round_ones:                 # its box is not that of its control points; the lines that end at it tell
+                    continue
                 note("node outline", [t[:2], t[2:]], [c[:2], c[2:]], f"scene {i}, node {nid}")
             at = 0
             for (pos, count) in labels:               # where each label's first letter sits
@@ -1185,7 +1308,7 @@ def check_geometry(s):
             for e, (tl, tt), (cl, ct) in zip(scene.get("curves", []) + scene["edges"], t_edges, c_edges):
                 eq((len(tl), len(tt)), (len(cl), len(ct)), f"same path structure: {e}")
                 note("edge end", [tl[0], tl[-1]], [cl[0], cl[-1]], f"scene {i}, {e}")
-                if "points" in e:
+                if "points" in e or "rounded" in e:
                     note("curve middle", tl, cl, f"scene {i}, {e}")       # every point and handle of it
                 else:
                     note("curve middle", [middle(tl)], [middle(cl)], f"scene {i}, {e}")
@@ -1226,10 +1349,10 @@ def main():
 
         checks = [check_draw_and_edit, check_edges, check_code, check_pending_input, check_undo, check_multi, check_widths_ways_loops, check_untrusted,
                   lambda s: check_import(s, args.shots), check_nothing_is_lost, check_preview, check_persistence, check_keyboard, check_tools_and_hints,
-                  check_diamond_label_place_and_overlaps, check_points_and_lines, check_curves, lambda s: check_export(s, args.shots), check_tex_files]
+                  check_diamond_label_place_and_overlaps, check_points_and_lines, check_curves, check_free_ways_and_turns, lambda s: check_export(s, args.shots), check_tex_files]
         names = ["draw, connect, move, resize", "edges: bend and reconnect", "code panel", "typed but not yet confirmed", "undo and redo", "multi-select, align, inspector", "widths, right angles, loops",
                  "untrusted labels", "import: all outcomes", "nothing is lost", "preview and TeX errors", "autosave and files", "keyboard only", "tool names, rounded, locked tools, hints",
-                 "diamond, place of a label, overlaps", "points, lines, two texts", "curves", "export as SVG and PNG", "open and download .tex"]
+                 "diamond, place of a label, overlaps", "points, lines, two texts", "curves", "free directions, turned nodes, handles", "export as SVG and PNG", "open and download .tex"]
         for name, check in zip(names, checks):
             page = open_page(viewport={"width": 1400, "height": 860})
             page.goto(url)
