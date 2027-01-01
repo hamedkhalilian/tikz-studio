@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 import random
 
-from tikzscene.model import (ARROWS, ASPECT, BEND_MAX, CURVE_LIMIT_PT, DASHES, LABEL_MAX, LINE_MAX, LINE_WIDTH, LOOPS, LOOSE, OPACITY, PAD_MAX, POS, RADIUS,
+from tikzscene.model import (ARROWS, ASPECT, BEND_MAX, CURVE_LIMIT_PT, DASHES, GAP, LABEL_MAX, LINE_MAX, LINE_WIDTH, LOOPS, LOOSE, OPACITY, PAD_MAX, PLACES, POS, RADIUS,
                              ROUTES, SCALE, SHAPES, SIZE_MAX, SIZE_MIN, TIPS, WIDTH, WIDTHS, XY_MAX, curve_gap_pt, curve_span_pt)
 
 _TOKENS = ["a", "Q", "7", " ", "-", "(1)", "W", r"\%", r"\#", r"\&", r"$x^2$",
@@ -141,6 +141,9 @@ def edge(rng, a, b):
         e["loose"] = other(rng, *LOOSE, 8 if a is b else 1)
         if curve_span_pt(e, a, b) > CURVE_LIMIT_PT:
             del e["loose"]
+    for f in ("gapstart", "gapend"):
+        if rng.random() < 0.15:
+            e[f] = _num(rng, *GAP)
     if rng.random() < 0.5:
         e["color"] = colour(rng, black_ok=False)
     if rng.random() < 0.3:
@@ -157,6 +160,8 @@ def edge(rng, a, b):
         e["label"] = label(rng)
         if a is not b and rng.random() < 0.4:
             e["label2"] = label(rng)
+        if rng.random() < 0.3:
+            e["place"] = rng.choice([*PLACES])
         if rng.random() < 0.5:
             e["pos"] = rng.choice([*POS, 10, 30, 49, 51, rng.randint(51, POS[1])])
     elif rng.random() < 0.2:

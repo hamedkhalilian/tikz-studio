@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from .model import (ARROWS, BEGIN, DASHES, END, LINE_WIDTH, NAMED_INV, ROUTES, TIPS, VERSION, WIDTHS,
+from .model import (ARROWS, BEGIN, DASHES, END, LINE_WIDTH, NAMED_INV, PLACES, ROUTES, TIPS, VERSION, WIDTHS,
                     cm_to_mm, color_hex, pt_number, validate)
 from .serialize import round_ends, way, wrap_document
 
@@ -30,16 +30,15 @@ _PIECE = rf"(?: -- | \.\. controls {_PAIR} and {_PAIR} \.\. )(?:{_PAIR}|cycle(?=
 _PATH_RE = re.compile(rf"\\(draw|fill)(?:\[((?:[^\]{{}}]|\{{[^{{}}]*\}})*)\])? ({_PAIR}(?:{_PIECE})*);")
 _CURVE_LINE = re.compile(r"\\(draw|fill)(\[.*\])? (plot|\([-0-9])")
 _POINT_RE = re.compile(rf"\\coordinate \(({_ID})\) at \(({_NUM}),({_NUM})\);")
-_SWAPPED = re.compile(r" node\[(?:midway|pos=0\.([0-9]{1,2})), auto, swap\] ")
 _TARGET_RE = re.compile(rf" \(({_ID})\);")
-_EDGE_LABEL = re.compile(r" node\[(?:midway|pos=0\.([0-9]{1,2})), auto\] ")
+_EDGE_LABEL = re.compile(r" node\[(?:midway|pos=0\.([0-9]{1,2})), (auto, swap|auto|above|below|left|right)\] ")
 *_OPEN, _CLOSE = wrap_document("").splitlines()
 
 
 def from_tikz(src: str) -> dict:
     lines = [ln.strip() for ln in src.splitlines()]
     lines = [ln for ln in lines if ln and not ln.startswith("%")]
-    for opening in (_OPEN, [ln for ln in _OPEN if "amssymb" not in ln]):      # older files are without that line
+    for opening in (_OPEN, [ln.replace(",bm,mathrsfs", "") for ln in _OPEN], [ln for ln in _OPEN if "amssymb" not in ln]):      # older files have fewer packages
         if lines[:len(opening)] == opening and lines[-1] == _CLOSE:
             lines = lines[len(opening):-1]            # the whole .tex file that we write ourselves
             break
@@ -308,13 +307,15 @@ def _edge(ln, defined):
     rest, label = ln[m.end():], None
     at = _EDGE_LABEL.match(rest)
     if at:
+        if at[2] == "auto, swap":
+            raise NotOurDialect("a text on the other side only")
         label, j = _group(rest, at.end())
         if not label:
             raise NotOurDialect("empty edge label")
         rest = rest[j:]
-    label2 = _SWAPPED.match(rest) if at else None
+    label2 = _EDGE_LABEL.match(rest) if at else None
     if label2:
-        if label2[1] != at[1]:
+        if label2[1] != at[1] or label2[2] != PLACES.get(at[2], "auto, swap"):
             raise NotOurDialect("the two texts of a line sit at one place")
         text2, j = _group(rest, label2.end())
         if not text2:
@@ -348,6 +349,8 @@ def _edge(ln, defined):
             rounded = True
         elif o.startswith("opacity="):
             e["opacity"] = _percent(o[8:])
+        elif re.match("shorten [<>]=", o):
+            e["gapstart" if o[8] == "<" else "gapend"] = _pts(o[10:])
         elif _round_option(e, o):
             pass
         elif o == "double":
@@ -361,6 +364,8 @@ def _edge(ln, defined):
         e["label"] = label
         if at[1]:
             e["pos"] = int(at[1].ljust(2, "0"))
+        if at[2] in PLACES:
+            e["place"] = at[2]
     if label2:
         e["label2"] = text2
     return e, rounded

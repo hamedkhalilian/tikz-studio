@@ -12,7 +12,7 @@ Draw a figure and get its TikZ, or paste TikZ and tune it with the mouse. One sm
 
 [Full demo video (1:02)](docs/demo.mp4) · [How it works, explained from the beginning (PDF)](docs/paper/tikz-studio.pdf)
 
-It is young: rectangles, circles, ellipses, diamonds, points, text, straight, bent or right-angled lines and arrows, loops, free curves and polygons. No function plots yet, and no curves with a direction of their own at each end. Tested on Linux with Chrome; Windows with WSL has not been tested systematically.
+It is young: rectangles, circles, ellipses, diamonds, points, text (also turned and scaled), straight, bent, free or right-angled lines and arrows, loops, free curves and polygons. Function plots cannot be written as functions; an import takes them in as the curves they draw. Tested on Linux with Chrome; Windows with WSL has not been tested systematically.
 
 ## Start (Windows with WSL, or Linux)
 
@@ -48,10 +48,16 @@ Without a server, `tikzscene/studio.html` also opens by double click: drawing an
 | choose the arrowheads and the line | click the arrow: 12 kinds of tip for each end (hooks, bar, two heads, dots ...), dashed, dotted, double. Borders can be dashed, too |
 | bend an arrow | pull the dot in its middle |
 | make it go round a corner | click it, then **Way** in the panel: across first, or up or down first |
+| let an arrow leave and arrive in a direction of your own | **Way**, the curved button; then pull the two handles, or type the degrees and the **Swing** |
+| round the corners | **Corners** in the panel, in pt: boxes, polygons and right-angled arrows |
+| turn or scale a text or a shape | **Turn** and **Scale** in the panel |
+| shape a curve piece by piece | click it, tick **Handles**, and pull them |
+| keep an arrow away from its shape | **Start gap** and **End gap** |
+| make something transparent | **Opacity**, in percent |
 | draw a loop | press `G`, drag out of a shape and back into it; its dot moves it to another side |
 | set a line width or a size exactly | type it in the panel: `0.65` pt, `1.234` cm. Dragging stays on whole millimetres |
 | draw a polygon | press `B`, set **Roundness** to 0 |
-| move the text of an arrow | drag it along the arrow, or over to the other side |
+| move the text of an arrow | drag it along the arrow, or over to the other side; **Label side** puts it above, below, left or right of its point |
 | find what lies on each other | click the notice "2 overlaps" at the bottom left; **Free spot for label** moves a text away |
 | copy a shape | `Ctrl+D` |
 
@@ -121,7 +127,8 @@ An import is never believed because a program says so: the result is compiled an
 * `from_tikz(to_tikz(m)) == m` for every valid scene `m`.
 * A valid scene compiles if its labels are ordinary text that pdfLaTeX has characters for. Farsi, Greek letters and signs like ≤ typed directly do not compile (the editor says so); mathematics in `$...$` does.
 * **"matched" is strong evidence, not a proof.** Differences of a few pixels can escape. The docstring of `oracle.py` lists the known cases with numbers.
-* A scene knows rectangles, circles, ellipses, diamonds, points, text, straight, bent or right-angled lines between them, loops on four sides, and curves and polygons through given places, all with any line width. Importing takes in all of these, also circles, rectangles and areas drawn as plain paths. Curves given by control points or by `out=` and `in=`, arcs, other shapes, rotated texts, transparency, patterns and tip sizes of your own cannot be expressed. Such pictures end as approximate or render-only.
+* A scene knows rectangles, circles, ellipses, diamonds, points, text, straight, bent or right-angled lines between them, loops, and curves and polygons through given places or with control points, all with any line width; shapes and texts can be turned, scaled and have a double border. Importing takes in all of these, also arcs, plots, braces and other decorated lines, as the curves that they draw. Other node shapes (stars, clouds), patterns, shadings, clipping, dash patterns and tip sizes of your own cannot be expressed. Such pictures end as approximate or render-only.
+* **An import looks like the original, but does not always behave like it.** A line that does not run from centre to centre becomes a curve of its own and does not follow when you move its shapes. The message after the import says so.
 * TeX runs without shell access, confined to its own folder, with limits on time, memory and output. The confinement needs Linux or WSL with a Linux TeX. **With a Windows MiKTeX (`pdflatex.exe`) most of it does not apply**; use that only for your own files. That setup has not been tested.
 
 ## Tried on real figures (24 December 2026, before curves, polygons, loops and right angles)
@@ -145,14 +152,22 @@ papers (30 of them graph theory). These are ordinary figures of papers, not chos
 |---|---|---|---|---|---|
 | before these features | 10 | 1 | 97 | 105 | 121 |
 | with them | 52 | 8 | 119 | 109 | 46 |
+| 1 January 2027: free directions, handles, turned texts, gaps, opacity | 135 | 47 | 111 | 24 | 17 |
 
-The 52 were also compared by eye, side by side; none looked different. This import, too, was improved on these same figures.
-The most frequent remaining obstacles are other corner radii, rotated texts, curves given by control points, and lines that lie under shapes.
+The matched ones were also compared by eye, side by side at small size; none looked different. The import was improved on these same figures.
+So it was also tried on figures that it had not seen: 38 figures from 12 papers on algebraic geometry, measured with the old version first and not used for the improvements.
+
+| 38 new figures | matched | only the arrowheads differ | approximate | only partly | no usable scene |
+|---|---|---|---|---|---|
+| version of 29 December | 6 | 8 | 6 | 17 | 1 |
+| version of 1 January | 8 | 16 | 9 | 5 | 0 |
+
+That is a small sample. The most frequent remaining differences are arrowheads of another size, fonts of the paper, and dash patterns.
 
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -t .        # about 4 minutes; parts are skipped without TeX, node or jsonschema
+python3 -m unittest discover -s tests -t .        # about 6 minutes; parts are skipped without TeX, node or jsonschema
 python3 tests/e2e_studio.py                       # the editor in a real browser (needs playwright and Chrome)
 python3 tests/e2e_full.py                         # browser + server + TeX + local model, nothing faked
 python3 tests/bench_llm.py                        # import benchmark on tests/corpus
@@ -161,7 +176,7 @@ python3 tests/bench_llm.py                        # import benchmark on tests/co
 ## Scene format
 
 * Lengths: **millimetres** with at most two decimals, y up. Colours: `#RRGGBB`, upper case.
-* `pad` (inner sep) is in points; `width` is a TikZ name such as `thick`, or points where no name fits. At most two decimals.
+* `pad` (inner sep), `rounded` and the gaps are in points, angles in degrees, `opacity` in percent; `width` is a TikZ name such as `thick`, or points where no name fits. At most two decimals.
 * Optional fields are **omitted** when they equal the TikZ default.
 * Labels are raw TeX.
 * A bent edge may span at most about 35 cm per axis: beyond that TikZ itself stops with "Dimension too large".
@@ -176,8 +191,8 @@ TikZ Studio is smaller. What it does differently: it asks TeX for the real geome
 
 ## Next
 
-* curves with a direction at each end (`to[out=30, in=150]`)
-* rotated text
+* a systematic test on Windows with WSL
+* figures from more fields, above all low-dimensional topology
 
 ## Licence
 

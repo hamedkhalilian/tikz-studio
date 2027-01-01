@@ -30,7 +30,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Optional
 
 from .llm import LLMError
-from .model import (ASPECT, BEND_MAX, CURVE_POINTS, LINE_WIDTH, LOOPS, SIZE_MIN, TENSION, WIDTH, NAMED_INV, NODE_KEYS, EDGE_KEYS, LABEL_MAX, PAD_MAX, POS, PT_PER_MM, SCHEMA_PATH,
+from .model import (ASPECT, BEND_MAX, CURVE_POINTS, GAP, LINE_WIDTH, LOOPS, LOOSE, OPACITY, RADIUS, SCALE, SIZE_MIN, TENSION, WIDTH, NAMED_INV, NODE_KEYS, EDGE_KEYS, LABEL_MAX, PAD_MAX, PLACES, POS, PT_PER_MM, SCHEMA_PATH,
                     SHAPES, SIZE_MAX, TIPS, VERSION, XY_MAX, SceneError, mm_to_cm, validate)
 from .parse import NotOurDialect, from_tikz
 from .serialize import to_document
@@ -47,6 +47,7 @@ class Draft:
     notes: list = field(default_factory=list)      # what a scene cannot express
     texts: dict = field(default_factory=dict)      # slot -> the text, where TeX could tell it
     loose: list = field(default_factory=list)      # ids in on_line whose line became an edge
+    free: list = field(default_factory=list)       # (from, to): lines that became curves of their own
 
 
 @dataclass(frozen=True)
@@ -92,7 +93,7 @@ def import_tikz(src: str, client, max_attempts: int = 3, render: Callable = None
         drawn again with ours in place of the unknown ones: only if no pixel changes were they ours
         already. If it says `approximate`, the same picture shows whether the
         arrowheads are all that is wrong; then no other scene is better."""
-        if not any("arrow" in e for e in scene["edges"]):
+        if not any("arrow" in e for e in scene["edges"] + scene.get("curves", [])):
             return ""
         try:
             restyled = render(with_our_arrowheads(document))
@@ -220,13 +221,17 @@ def _before_body(document, extra):
 # Which of our tips is it? "" none, "?" another one. TikZ keeps a tip as a list of
 # tokens, so the same tip gives the same tokens; the shorthands > and | are looked up.
 _KNOWN_TIPS = {"stealth": "Stealth", **TIPS, "implies": "Implies"}
+_OLD_TIPS = {"right hook": "hookright", "left hook": "hookleft", "latex'": "latex", "stealth'": "stealth", "angle 60": "to", "angle 90": "to",
+             "open triangle 60": "triangle", "open triangle 45": "triangle", "triangle 60": "latex", "triangle 45": "latex", "*": "dot", "o": "ring", "|": "bar"}
 _TIP_HOOK = (r"""
 \def\tzp@what{?}\def\tzp@two{{}{}}
 \def\tzp@peel#1#2#3\tzp@stop{\def\tzp@r{#3}\ifx#1\pgf@arrow@handle@shorthand@empty\ifx\tzp@r\tzp@two\let\tzp@q#2\fi\fi}
 \def\tzp@try#1#2{\pgfsetarrowsend{#2}\ifx\tzp@q\pgf@end@tip@sequence\gdef\tzp@kk{#1}\fi}
 \def\tzp@tips{""" + "".join(rf"\tzp@try{{{name}}}{{{tikz}}}" for name, tikz in _KNOWN_TIPS.items()) + r"""}
-\def\tzp@tip#1{\gdef\tzp@kk{}\ifx#1\pgfutil@empty\else\gdef\tzp@kk{?}\begingroup\let\tzp@q#1\let\tzp@this#1%
-  \tzp@tips\ifx\tzp@kk\tzp@what\expandafter\tzp@peel\tzp@q{}{}\tzp@stop\tzp@tips
+\def\tzp@old#1#2{\ifcsname pgf@ar@means@#2\endcsname\tzp@try{#1}{#2}\ifx\tzp@kk\tzp@what\else\global\let\tzp@near\tzp@kk\let\tzp@old\@gobbletwo\fi\fi}
+\def\tzp@olds{""" + "".join(rf"\tzp@old{{{name}}}{{{old}}}" for old, name in _OLD_TIPS.items()) + r"""}
+\def\tzp@tip#1{\gdef\tzp@kk{}\gdef\tzp@near{}\ifx#1\pgfutil@empty\else\gdef\tzp@kk{?}\begingroup\let\tzp@q#1\let\tzp@this#1%
+  \tzp@tips\ifx\tzp@kk\tzp@what\tzp@olds\fi\ifx\tzp@kk\tzp@what\expandafter\tzp@peel\tzp@q{}{}\tzp@stop\tzp@tips
   \ifx\tzp@kk\tzp@what\expandafter\tzp@peel\tzp@q{}{}\tzp@stop\tzp@tips
   \ifx\tzp@kk\tzp@what\pgfsetarrowsend{>>}\ifx\tzp@this\pgf@end@tip@sequence % two heads, if > is To
     \pgfsetarrowsend{>}\let\tzp@q\pgf@end@tip@sequence\expandafter\tzp@peel\tzp@q{}{}\tzp@stop\tzp@tips
@@ -238,11 +243,15 @@ def with_our_arrowheads(document):
     """The same picture, with every arrowhead replaced at the last moment, when a
     path is drawn: that also reaches explicit ones such as [-latex]."""
     changed = _before_body(document, r"""\usetikzlibrary{arrows.meta}
-\makeatletter""" + _TIP_HOOK + r"""\let\tzp@o@tips\pgfusepath
+\makeatletter""" + _TIP_HOOK + r"""\def\tzp@ours#1{""" + "".join(rf"\def\tzp@t{{{name}}}\ifx\tzp@near\tzp@t#1{{{tikz}}}\fi" for name, tikz in _KNOWN_TIPS.items()) + r"""}
+\let\tzp@o@tips\pgfusepath
 \def\pgfusepath#1{\begingroup
-  \tzp@tip\pgf@start@tip@sequence\ifx\tzp@kk\tzp@what\pgfsetarrowsstart{Stealth}\fi
-  \tzp@tip\pgf@end@tip@sequence\ifx\tzp@kk\tzp@what\pgfsetarrowsend{Stealth}\fi
+  \tzp@tip\pgf@start@tip@sequence\ifx\tzp@kk\tzp@what\pgfsetarrowsstart{Stealth}\fi\ifx\tzp@near\pgfutil@empty\else\tzp@ours\pgfsetarrowsstart\fi
+  \tzp@tip\pgf@end@tip@sequence\ifx\tzp@kk\tzp@what\pgfsetarrowsend{Stealth}\fi\ifx\tzp@near\pgfutil@empty\else\tzp@ours\pgfsetarrowsend\fi
   \tzp@o@tips{#1}\endgroup}
+\ifdefined\pgfarrowdraw \let\tzp@o@draw\pgfarrowdraw
+  \def\pgfarrowdraw#1{\begingroup\pgfsetarrowsend{#1}\tzp@tip\pgf@end@tip@sequence
+    \ifx\tzp@kk\tzp@what\def\tzp@t{\endgroup\tzp@o@draw{Stealth}}\else\def\tzp@t{\endgroup\tzp@o@draw{#1}}\fi\tzp@t}\fi
 \makeatother
 """)
     if changed is None:
@@ -253,7 +262,16 @@ def with_our_arrowheads(document):
 
 def _loose(draft):
     """The picture can match although a text no longer belongs to its arrow."""
-    if not draft or not draft.loose:
+    if not draft:
+        return ""
+    free = [f"from {a} to {b}" for a, b in dict.fromkeys(draft.free)]
+    follow = "" if not free else f"The line {free[0]} does not follow its nodes: it stays where it is when you move them." if len(free) < 2 \
+        else f"{len(free)} lines do not follow their nodes: they stay where they are when you move them."
+    return " ".join(filter(None, [_loose_texts(draft), follow]))
+
+
+def _loose_texts(draft):
+    if not draft.loose:
         return ""
     if len(draft.loose) == 1:
         a, b = draft.on_line[draft.loose[0]]
@@ -557,9 +575,11 @@ def generation_schema() -> dict:
 
     # Only TeX can measure these; the model is asked for the commonest forms alone.
     del defs["node"]["properties"]["pad"], defs["node"]["properties"]["aspect"], defs["edge"]["properties"]["pos"]
-    for f in ("dash", "double", "starttip", "endtip", "label2", "route", "loop"):
+    for f in ("dash", "double", "starttip", "endtip", "label2", "route", "loop", "out", "in", "loose", "rounded", "gapstart", "gapend", "opacity", "place"):
         del defs["edge"]["properties"][f]
-    del defs["node"]["properties"]["dash"], defs["node"]["properties"]["dashed"]
+    for f in ("dash", "dashed", "double", "rotate", "scale", "opacity"):
+        del defs["node"]["properties"][f]
+    defs["node"]["properties"]["rounded"] = {"type": "boolean", "enum": [True]}
     defs["width"] = defs["width"]["anyOf"][0]              # by name
     defs["xy"]["type"] = defs["size"]["type"] = "integer"
     defs["size"]["minimum"] = 1
@@ -655,7 +675,7 @@ def strip_comments(src: str) -> str:
 
 
 _EXAMPLE_ITEMS = """in: node in at (0,0)
-out1: node out-1 at (3.7,0)
+out1: node out-1 at (3.715,0)
 s1: node s1 at (2,-2)
 s2: node s2 at (4,-2)
 edge1: the text on the line from in to out-1
@@ -713,13 +733,16 @@ def _feedback(problems):
 # Records, separated by "/", fields by "|":
 #   N|n|path|name|shape|minw|minh|innerx|innery|textwidth|textheight|font|align|action|time|start|end|corner|rgb|matrix?|begin|end|transformation|text opacity|=text
 #   U|path|node|mode|stroke|fill|linewidth|start tip?|end tip?|dash|parent|stroke and linewidth at the start
-#     |stroke opacity|fill opacity|double?|decorated?|pattern?
+#     |stroke opacity|fill opacity|double?|decorated?|pattern?|pieces m,l,c,r,z|round corners?|gap at the start|at the end
+#     |number of the painting|layer
+#   A|path|tip|x,y|one pt ahead|colour|linewidth|number of the painting        (an arrowhead in the middle of a line)
+#   K|name|rgb                   (a colour that the author named in a text)
 #   X|path|node|shading          (something that no other field tells)
 #   S|path|from|to|way          (from, to: n:<name> or c:<x,y>; way: "" straight, hv or vh a right angle,
 #     out,in,looseness against the line, or a and the same three as angles on the paper)
-#   G|path|pieces               (mx,y; lx,y; ax,y;bx,y;cx,y; rx,y;sw,h; z; ox,y; as TikZ gives them to the PDF, o: round corners)
+#   G|path|number of the painting|pieces        (mx,y; lx,y; ax,y;bx,y;cx,y; rx,y;sw,h; z; ox,y; as TikZ gives them to the PDF, o: round corners)
 #   C|n|centre|west|east|south|north
-#   P                            (end of a picture)
+#   P|layers                     (end of a picture)
 _HOOK = r"""
 \makeatletter\ifcsname tikz@@command@path\endcsname
 \pdfcompresslevel=0 \pdfobjcompresslevel=0
@@ -777,7 +800,7 @@ _HOOK = r"""
 \def\tzp@count{\ifx\tzp@node\pgfutil@empty\tzp@m,\tzp@l,\tzp@cc,\tzp@r,\tzp@z\fi}
 \def\tzp@one#1{\begingroup\count@#1\advance\count@1 \xdef\tzp@g{\the\count@}\endgroup\let#1\tzp@g}
 \newcount\tzp@q
-\def\tzp@app#1{\global\advance\tzp@q1 \ifnum\tzp@q<400 \xdef\tzp@soft@g{\tzp@soft@g#1;}\fi}
+\def\tzp@app#1{\global\advance\tzp@q1 \ifnum\tzp@q<1000 \xdef\tzp@soft@g{\tzp@soft@g#1;}\fi}
 \def\tzp@pieces{\gdef\tzp@soft@g{}\global\tzp@q0 \def\tzp@m{0}\def\tzp@l{0}\def\tzp@cc{0}\def\tzp@r{0}\def\tzp@z{0}\begingroup
   \def\pgfsyssoftpath@movetotoken##1##2{\tzp@one\tzp@m\tzp@app{m##1,##2}}\def\pgfsyssoftpath@linetotoken##1##2{\tzp@one\tzp@l\tzp@app{l##1,##2}}%
   \def\pgfsyssoftpath@curvetosupportatoken##1##2{\tzp@app{a##1,##2}}\def\pgfsyssoftpath@curvetosupportbtoken##1##2{\tzp@app{b##1,##2}}%
@@ -786,21 +809,25 @@ _HOOK = r"""
   \def\pgfsyssoftpath@specialroundtoken##1##2{\tzp@app{o##1,##2}}\pgfsyssoftpath@getcurrentpath\tzp@soft\tzp@soft
   \xdef\tzp@g{\def\noexpand\tzp@m{\tzp@m}\def\noexpand\tzp@l{\tzp@l}\def\noexpand\tzp@cc{\tzp@cc}\def\noexpand\tzp@r{\tzp@r}\def\noexpand\tzp@z{\tzp@z}}%
   \endgroup\tzp@g
-  % plain lines are in the records S already; each G gets an object of its own, because a long list takes TeX long
-  \edef\tzp@t{\tzp@mode\tzp@path,\tzp@cc,\tzp@r}\edef\tzp@u{draw\tzp@segd,0,0}%
-  \ifx\tzp@t\tzp@u\else\ifnum\tzp@q<400 \immediate\pdfobj{(TZG<\pdfescapehex{G|\tzp@path|\tzp@soft@g/}>)}\fi\fi}
-\def\tzp@segd{}
+  % each G gets an object of its own, because a long list takes TeX long
+  \ifnum\tzp@q<1000 \immediate\pdfobj{(TZG<\pdfescapehex{G|\tzp@path|\the\tzp@u@|\tzp@soft@g/}>)}\fi}
+% an arrowhead in the middle of a line: \arrow in a decoration
+\ifdefined\pgfarrowdraw \let\tzp@o@draw\pgfarrowdraw
+  \def\pgfarrowdraw#1{\begingroup\pgfsetarrowsend{#1}\tzp@tip\pgf@end@tip@sequence\tzp@pt{\pgfpointorigin}\tzp@f\tzp@pt{\pgfqpoint{1pt}{0pt}}\tzp@t
+    \tzp@hex{pgfstrokecolor}\tzp@c\tzp@add{A|\tzp@path|\tzp@kk|\tzp@f|\tzp@t|\tzp@c|\the\pgflinewidth|\the\tzp@u@}\endgroup\tzp@o@draw{#1}}\fi
 \let\tzp@o@use\pgfusepath
-\def\pgfusepath#1{\begingroup\def\tzp@mode{#1}\ifx\tzp@node\pgfutil@empty\tzp@pieces\fi
+\newcount\tzp@u@ \def\tzp@lay{main}
+\ifdefined\pgfonlayer \let\tzp@o@layer\pgfonlayer \def\pgfonlayer#1{\tzp@o@layer{#1}\def\tzp@lay{#1}}\fi
+\def\pgfusepath#1{\global\advance\tzp@u@1 \begingroup\def\tzp@mode{#1}\ifx\tzp@node\pgfutil@empty\tzp@pieces\fi
     \tzp@hex{pgfstrokecolor}\tzp@c\tzp@hex{pgffillcolor}\tzp@d
     \tzp@tip\pgf@start@tip@sequence\let\tzp@ka\tzp@kk\tzp@tip\pgf@end@tip@sequence\let\tzp@kb\tzp@kk
     \tzp@add{U|\tzp@path|\tzp@node|#1|\tzp@c|\tzp@d|\the\pgflinewidth|%
       \tzp@ka|\tzp@kb|\tzp@dash|%
       \tzp@parent|\tzp@rgbx|\tzp@lw|\tzp@so|\tzp@fo|%
-      \iftikz@mode@double\pgfinnerlinewidth\fi|\iftikz@decoratepath1\fi|\tzp@pat|\tzp@count|\ifpgf@arccorners1\fi}%
+      \iftikz@mode@double\pgfinnerlinewidth\fi|\iftikz@decoratepath1\fi|\tzp@pat|\tzp@count|\ifpgf@arccorners1\fi|%
+      \the\pgf@shorten@start@additional|\the\pgf@shorten@end@additional|\the\tzp@u@|\tzp@lay}%
   \endgroup\tzp@o@use{#1}}
 \def\tzp@seg#1#2{% #1: target, #2: bend
-  \xdef\tzp@segd{\tzp@path}%
   \ifx\tikz@moveto@waiting\relax\tzp@pt{\pgfqpoint{\tikz@lastx}{\tikz@lasty}}\tzp@f
     \tzp@add{S|\tzp@path|c:\tzp@f|#1|#2}%
   \else\tzp@add{S|\tzp@path|n:\pdfescapehex{\tikz@moveto@waiting}|#1|#2}\fi}
@@ -829,8 +856,12 @@ _HOOK = r"""
   \tzp@corner{center}\tzp@corner{west}\tzp@corner{east}\tzp@corner{south}\tzp@corner{north}\tzp@add{\tzp@g}}
 \def\endtikzpicture{\begingroup\pgftransformreset
   \loop\ifnum\tzp@k<\tzp@n\global\advance\tzp@k1 \tzp@corners\repeat
-  \endgroup\tzp@add{P}\tzp@o@end}
+  \endgroup\tzp@colours\tzp@add{P|\ifdefined\pgf@layerlist\pgf@layerlist\fi}\tzp@o@end}
 %TEXTS%
+\def\tzp@colour#1#2{\ifcsname\string\color@#2\endcsname
+  \begingroup\edef\tzp@t{\detokenize{#1}}\colorlet{tzp@k}{#1}\tzp@hex{tzp@k}\tzp@c\tzp@add{K|\pdfescapehex{\tzp@t}|\tzp@c}\endgroup\fi}
+\def\tzp@colours{%COLOURS%}
+\AtBeginDocument{\tzp@colours}
 \AtEndDocument{\immediate\pdfobj{(TZP<\pdfescapehex{\tzp@out}>)}}
 \fi\makeatother
 """
@@ -868,11 +899,90 @@ _COMMAND = re.compile(r"\\([A-Za-z@]+|[^A-Za-z@\s\x80-\U0010ffff])")
 def _text_hook(document):
     """_TEXT_HOOK for this source: which commands stay, and which are expanded."""
     source = strip_comments(document)
-    own = set(_OWN.findall(source))
+    own = set(_OWN.findall(source)) - _STANDARD - {name for name, (_, default, _) in _macros(source).items() if default is not None}
     for m in re.finditer(r"\\(?:foreach|breakforeach)\b(.*?)\bin\b(?=\s*[\\{])", source, re.S):
         own.update(re.findall(r"\\([A-Za-z@]+)", m[1]))      # \x/\y [count=\i, evaluate=\x as \k]
     keep = sorted(set(_COMMAND.findall(source)) - own)
     return _TEXT_HOOK.replace("%FREEZE%", "".join(rf"\tzp@let\{c}\tzp@relax" for c in keep))
+
+
+# The same without expanding anything, for a text that does not survive it.
+_RAW_TEXT_HOOK = _TEXT_HOOK[:_TEXT_HOOK.index(r"\begingroup\@tempcnta128")] + r"""\long\def\tzp@note#1{\begingroup\def\tzp@t{#1}%
+  \xdef\tzp@g{=\pdfescapehex{\detokenize\expandafter{\tzp@t}}}\endgroup\let\tzp@text\tzp@g}
+""" + _TEXT_HOOK[_TEXT_HOOK.index(r"\long\def\tzp@grab"):]
+
+# what every document knows, also when a class defines it anew
+_STANDARD = set("""tiny scriptsize footnotesize small normalsize large Large LARGE huge Huge bfseries mdseries itshape slshape upshape scshape
+    ttfamily rmfamily sffamily normalfont em emph textbf textit textsf texttt textrm textsc textup mathbb mathcal mathfrak""".split())
+
+
+def _braced(text, at):
+    """The end of the group that opens at `at`."""
+    depth = 0
+    for t in re.finditer(r"\\.|[{}]", text[at:], re.S):
+        depth += {"{": 1, "}": -1}.get(t[0], 0)
+        if not depth:
+            return at + t.end()
+    return len(text)
+
+
+def _macros(source):
+    """{name: (how many arguments, the default of the first or None, body)} of the author's simple macros."""
+    found = {}
+    for m in re.finditer(r"\\(?:(?:re)?newcommand|providecommand|DeclareRobustCommand)\s*\*?\s*(?:\{\s*\\([A-Za-z]+)\s*\}|\\([A-Za-z]+))\s*(?:\[(\d)\])?(?:\[([^\[\]]*)\])?\s*(?=\{)"
+                         r"|\\def\s*\\([A-Za-z]+)((?:#\d)*)(?=\{)|\\DeclareMathOperator\s*(\*?)\s*\{?\s*\\([A-Za-z]+)\s*\}?\s*(?=\{)", source):
+        body = source[m.end() + 1:_braced(source, m.end()) - 1]
+        if m[8]:
+            found[m[8]] = (0, None, rf"\operatorname{m[7]}{{{body}}}")
+        elif m[5]:
+            found[m[5]] = (len(m[6]) // 2, None, body)
+        else:
+            found[m[1] or m[2]] = (int(m[3] or 0), m[4], body)
+    return found
+
+
+def _expand(text, macros):
+    for _ in range(40):                        # a macro may lead to others
+        for m in re.finditer(r"\\([A-Za-z]+) ?", text):
+            if m[1] in macros and m[1] not in _STANDARD:
+                break
+        else:
+            return text
+        count, default, body = macros[m[1]]
+        at, given = m.end(), []
+        if default is not None:
+            opened = re.match(r"\s*\[([^\[\]]*)\]", text[at:])
+            given.append(opened[1] if opened else default)
+            at += opened.end() if opened else 0
+        while len(given) < count:
+            at += len(text[at:]) - len(text[at:].lstrip())
+            end = _braced(text, at) if text[at:at + 1] == "{" else at + len((re.match(r"\\(?:[A-Za-z]+|.)|.", text[at:], re.S) or [""])[0])
+            given.append(text[at + 1:end - 1] if text[at:at + 1] == "{" else text[at:end])
+            at = end
+        for k, v in enumerate(given, 1):
+            body = body.replace(f"#{k}", v)
+        space = " " if re.search(r"\\[A-Za-z]+$", body) and text[at:at + 1].isalpha() else ""
+        text = text[:m.start()] + body + space + text[at:]
+        if len(text) > 5000:
+            break
+    return text
+
+
+def _told(records, macros):
+    """The author's macros and colours in the texts that TeX noted, written out."""
+    out, rows = [], records.split("/")
+    colours = {_unhex(r[1]): r[2] for r in (row.split("|") for row in rows) if r[0] == "K" and len(r) == 3}
+
+    def by_number(m):
+        return rf"\{m[1]}[HTML]{{{colours[m[2]]}}}" if m[2] in colours else m[0]
+    for row in rows:
+        r = row.split("|")
+        if r[0] == "N" and len(r) == 26 and r[24][:1] == "=":
+            text = re.sub(r"\\(textcolor|color|colorbox) ?\{([^{}]*)\}", by_number, _expand(_unhex(r[24][1:]), macros))
+            r[24] = "=" + text.encode().hex().upper()
+            row = "|".join(r)
+        out.append(row)
+    return "/".join(out)
 
 
 def _read_text(field):
@@ -888,9 +998,12 @@ def _read_text(field):
 def probe_document(document: str) -> Optional[Draft]:
     """Never raises: without a draft the import still works, only less well."""
     from .render import RenderError, compile_tex
-    for texts in (_text_hook(document), ""):       # a text can be too fragile to be moved
+    macros = _macros(strip_comments(document))
+    named = dict.fromkeys(re.findall(r"\\(?:textcolor|color|colorbox)\s*\{([A-Za-z][^{}#\\]*)\}", strip_comments(document)))
+    colours = "".join(rf"\tzp@colour{{{name}}}{{{name.split('!')[0].strip()}}}" for name in named)
+    for texts in (_text_hook(document), _RAW_TEXT_HOOK, ""):       # a text can be too fragile to be moved
         probe = _before_body(document, r"\ifdefined\usetikzlibrary\usetikzlibrary{arrows.meta}\fi" + "\n"
-                             + _HOOK.replace("%TIPS%", _TIP_HOOK).replace("%TEXTS%", texts))
+                             + _HOOK.replace("%TIPS%", _TIP_HOOK).replace("%TEXTS%", texts).replace("%COLOURS%", colours))
         if probe is None:
             return None
         try:
@@ -906,7 +1019,10 @@ def probe_document(document: str) -> Optional[Draft]:
     try:
         shapes = b"".join(re.findall(rb"\(TZG<([0-9A-F]*)>\)", pdf))
         records = bytes.fromhex((shapes + m.group(1)).decode()).decode("utf-8", "replace")
-        return draft_scene(records, _cells(document))
+        if texts != _RAW_TEXT_HOOK:            # TeX did the others
+            did = set(_OWN.findall(strip_comments(document)))
+            macros = {name: m for name, m in macros.items() if m[1] is not None or name not in did}
+        return draft_scene(_told(records, macros), _cells(document))
     except (ValueError, LookupError, ArithmeticError):
         # another TikZ version, or a source that forges the records. A forged
         # draft gains nothing: like the model's answer, it is only a proposal.
@@ -987,26 +1103,51 @@ def _whole_group(text):
     return False
 
 
+def _by_layer(rows, use):
+    """`on background layer`: what is painted there lies under the rest, whenever it was painted.
+    And what stands on a path has its colour, unless it has its own: the PDF goes on with it."""
+    layers = next(r[1] for r in rows if r[0] == "P").split(",") if any(r[0] == "P" and len(r) > 1 for r in rows) else []
+    main = layers.index("main") if "main" in layers else 0
+    for r in rows:
+        if r[0] == "U":
+            r.insert(23, str(int(r[22]) + 10 ** 6 * (layers.index(r[23]) - main if r[23] in layers else 0)))
+            path = use.get(("p", r[1]))
+            if r[2] and path and path[3] and r[4] == path[11]:
+                r[4] = path[4]
+
+
 def draft_scene(records: str, cells=()) -> Optional[Draft]:
     """The compiler's records -> Draft, or None if there are no nodes at all."""
     rows = [r.split("|") for r in records.split("/") if r]
-    if any(len(r) != {"N": 26, "U": 20, "S": 5, "X": 4, "G": 3}.get(r[0], len(r)) for r in rows):
+    if any(len(r) != {"N": 26, "U": 24, "S": 5, "X": 4, "G": 4, "A": 8}.get(r[0], len(r)) for r in rows):
         raise ValueError("damaged records")
     if sum(r[0] == "P" for r in rows) != 1:
         return None                    # several pictures: which one?
-    use, corners, odd_paint, pieces = {}, {}, {}, {}   # first painting of a path or node wins
+    use, corners, odd_paint, pieces = {}, {}, {}, {}   # pieces: number of the painting -> what it painted
+    layers = {}                                        # path -> what was painted after the first time
     for r in rows:
+        if r[0] == "U" and r[3] in ("stroke", "fill"):       # a decoration that paints its own pieces
+            r[3] += ","
+            r[3] = r[3].replace("stroke", "draw")
         if r[0] in "UX":
             key = ("n", r[2]) if r[2] else ("p", r[1])
-            if r[0] == "X" or (use.setdefault(key, r) is not r and r[3]):
-                odd_paint[key] = r[3] if r[0] == "X" else "several layers"
+            if r[0] == "X":
+                odd_paint[key] = r[3]
+            elif use.setdefault(key, r) is not r and r[3]:
+                if key[0] == "n":
+                    odd_paint[key] = "several layers"
+                elif use[key][3]:
+                    layers.setdefault(r[1], []).append(r)
+                else:                          # the first one painted nothing
+                    use[key] = r
         elif r[0] == "G":
-            pieces.setdefault(r[1], r[2])
+            pieces[r[2]] = r[3]
         elif r[0] == "C":
             corners[r[1]] = [_xy(p) for p in r[2:]]
     nodes, notes, by_name, taken = [], [], {}, set()
     texts, edges, segments, odd = [], [], {}, 0
     told = {}                              # id() of a node or an edge -> its text
+    _by_layer(rows, use)
     latest = {}                            # name -> number of the last node called so,
     for r in rows:                         # which is the one that a line drawn now means
         if r[0] == "S":
@@ -1039,8 +1180,18 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
         return _touching(_xy(s[2:]), boxes)
 
     names = {n["id"]: _source_name(r) for n, r in zip(nodes, texts)}
-    order = {n["id"]: int(r[2]) for n, r in zip(nodes, texts)}      # which path drew it
-    curves, shapes, drawn_by = [], [], {}
+
+    def when(r):
+        """The nodes on a path are typeset while TikZ reads it, and painted after it."""
+        own, path = (int(use[key][23]) if key in use else 0 for key in (("n", r[1]), ("p", r[2])))
+        return max(own, path + own / 1e7) if path and use["p", r[2]][3] else own
+    order = {n["id"]: when(r) for n, r in zip(nodes, texts)}      # when it was painted
+    for n, r in zip(nodes, texts):
+        if r[19]:
+            order[n["id"]] = min(when(o) for o in texts if o[2] == r[2]) - 0.5
+    curves, shapes, drawn_by = [], [], {}      # curves: (number of the path, curve)
+    drawn = {}                             # id() of an edge -> its piece of the path, and how that was painted
+    remaining, freed = {}, []              # path -> what is left of its pieces; lines that no longer follow their nodes
     places = {}                            # (x, y) in mm -> id of the point there
     on_line, loose, second, kept = {}, [], {}, []
 
@@ -1051,7 +1202,7 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
     def text_node(r, ends):
         nodes.append(_draft_node(r, use.get(("n", r[1])), corners[r[1]], taken, notes, odd_paint))
         told[id(nodes[-1])] = r
-        order[nodes[-1]["id"]] = int(r[2])
+        order[nodes[-1]["id"]] = when(r)
         if nodes[-1]["shape"] == "point":      # -- coordinate (m) --: a place on the line, with a name
             n = nodes[-1]
             n["x"], n["y"] = place((n["x"], n["y"]))
@@ -1075,42 +1226,87 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
             points.append({"id": places[at], "shape": "point", "x": at[0], "y": at[1]})
         return places[at]
 
+    def free(path, u, subs, filled, tips=None, gaps=None):
+        """These pieces just as they are drawn: curves that belong to no node."""
+        here, last = [], len(subs) - 1
+        for k, sub in enumerate(subs):
+            if not sub[1]:
+                continue
+            kinds = [kind for kind, wanted in (("area", filled), ("path", "draw" in u[3])) if wanted]
+            if kinds == ["area", "path"] and sub[2]:
+                kinds = ["path"]
+            for kind in kinds:
+                what, ends = _free(sub), ("", "")
+                if k == last and kind == "path":
+                    what, ends = _cut_short(what, *(gaps or (_pt(u[20]), _pt(u[21])))), tips or (u[7], u[8])
+                parts = _in_parts(what, kind, filled)
+                for n, part in enumerate(parts):
+                    o, ok = _draw_shape(kind, part, u, (ends[0] if n == 0 else "", ends[1] if n == len(parts) - 1 else ""), taken, notes, odd_paint.get(("p", path)), filled)
+                    if not ok:
+                        return False
+                    here.append((int(u[23]), o))
+        curves.extend(here)
+        return True
+
+    def leave(*ends):
+        """A line that no longer hangs on its nodes; on bare paper there is nothing to hang on."""
+        if None not in ends and any(n["id"] in ends and n["shape"] != "point" for n in nodes):
+            freed.append(tuple(names.get(i) or i for i in ends))
+
     points, texts_later, done = [], [], set()
     for n in nodes:
         if n["shape"] == "point":
             places.setdefault((n["x"], n["y"]), n["id"])
-    for path, found in pieces.items():         # circles, rectangles, areas: told by the geometry
-        u, segs = use.get(("p", path)), segments.get(path, [])
-        if not u or u[16] or not ("draw" in u[3] or "fill" in u[3]):
+    for path, u in [(path, u) for (kind, path), u in use.items() if kind == "p" and u[22] in pieces]:       # circles, rectangles, areas: told by the geometry
+        found, segs = pieces[u[22]], segments.get(path, [])
+        under = not u[16] and any("draw" in v[3] or "fill" in v[3] for v in layers.get(path, ()))      # preaction: the path itself comes last
+        if under:
+            for v in layers[path][:-1]:
+                if v[22] not in pieces or not free(path, v, _subpaths(pieces[v[22]]), "fill" in v[3]):
+                    odd_paint["p", path] = "several layers"
+            last = layers[path][-1]
+            if free(path, u, _subpaths(found), "fill" in u[3]) and last[22] in pieces:
+                u = use["p", path] = last
+                found = pieces[u[22]]
+            else:
+                odd_paint["p", path] = "several layers"
+        for v in layers.get(path, ()) if u[16] else ():
+            if v[22] not in pieces or not free(path, v, _subpaths(pieces[v[22]]), "fill" in v[3]):
+                odd_paint["p", path] = "several layers"
+        if not u or not ("draw" in u[3] or "fill" in u[3]):
             continue
-        whole, rest, filled = _shapes(found, segs, "draw" in u[3], "fill" in u[3])
+        subs = _subpaths(found)
+        bare = not segs or bool(u[16])         # nothing in it is a line from place to place
+        whole, rest, filled, left = _shapes(subs, [] if bare else segs, "draw" in u[3], "fill" in u[3])
         tips = (u[7], u[8])
-        ends = [s for s in whole if s[0] == "line" and not s[2]]
-        if any(tips) and ends and (len(ends) > 1 or ends != whole[-1:]):      # tips sit on the last piece only
-            whole, rest, filled = [], None, False
-        here = []
-        for kind, *what in whole:
-            what, ok = _draw_shape(kind, what, u, tips, taken, notes, odd_paint.get(("p", path)))
-            if not ok:
-                here, rest = [], None
+        here, last = [], max((k for k, w in enumerate(whole) if w[0] in ("line", "path")), default=-1)
+        for k, (kind, *what) in enumerate(whole):
+            if k == last:
+                what = _cut_short(what, _pt(u[20]), _pt(u[21]))
+            parts = _in_parts(what, kind, "fill" in u[3]) if kind in ("line", "path") else [what]
+            for n, part in enumerate(parts):
+                o, ok = _draw_shape(kind, part, u, (tips[0] if k == last and n == 0 else "", tips[1] if k == last and n == len(parts) - 1 else ""), taken, notes, odd_paint.get(("p", path)))
+                here.append(o)
+                if not ok:
+                    rest = None
+            if rest is None:
+                here = []
                 break
-            here.append(what)
         for o in here:
             if "points" in o:
-                curves.append(o)
+                curves.append((int(u[23]), o))
             else:
                 shapes.append(o)
-                order[o["id"]] = int(path)
+                order[o["id"]] = int(u[23])
         if rest is None:                       # too odd: as if there were no shapes
             continue
         u[18] = ",".join(map(str, rest[:5]))
         u.append(filled)
-        if rest[5]:                            # the segments are the outline of an area
+        remaining[path] = left
+        if rest[5] or bare:                          # the segments are the outline of an area
             for lab in (lab for s in segs for lab in s[-1]):
                 texts_later.append(lab)
             segments.pop(path, None)
-            done.add(path)
-        elif not segs and not any(rest[:5]):
             done.add(path)
     for lab in texts_later:
         text_node(lab, (None, None))
@@ -1119,13 +1315,26 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
         m, l, c, r, z = (int(v) for v in u[18].split(",")) if u and u[18] else (1, 0, 0, 0, 0)
         if z == 1 and m == 1 and segs[0][2] != segs[-1][3]:       # -- cycle: back to the start
             segs.append(["S", path, segs[-1][3], segs[0][2], "", []])
-        elif z and m > 1:
+        ways = _along(remaining.get(path, ()), segs) if u else None
+        corner = max((c for sub in remaining.get(path, ()) for c in sub[3][not sub[2]:len(sub[3]) - (not sub[2])] if c), default=None) if u else None
+        if u and u[3] and path in remaining and (ways is None or z and m > 1 or corner and len(segs) > 1
+                                                 or "fill" in u[3] and not u[25]):
+            if free(path, u, remaining[path], "fill" in u[3] and not u[25]):       # all of it, just as it is drawn
+                for s in segs:
+                    ends = (end(s[2]), end(s[3]))
+                    leave(*ends)
+                    for lab in s[-1]:
+                        text_node(lab, ends)
+                        loose += [nodes[-1]["id"]] * (nodes[-1]["id"] in on_line)
+                continue
+            ways = None
+        if z and m > 1:
             odd += 1
         if u and u[3]:
             odd += r > 0
             lines = sum(1 if not s[4] else 2 if s[4] in ROUTE_OF else 0 for s in segs)
             odd += max(0, l - lines + (z == 1)) + max(0, c - sum(bool(s[4]) and s[4] not in ROUTE_OF for s in segs))
-            if "fill" in u[3] and not (len(u) > 20 and u[20]):
+            if "fill" in u[3] and not (len(u) > 25 and u[25]):
                 notes.append("a filled area cannot be expressed")
             if u[19] and len(segs) > 1:
                 notes.append("the round corners of a line with several segments cannot be expressed")
@@ -1147,35 +1356,53 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
                 for f, given in (("from", s[2]), ("to", s[3])):      # it only stops beside a text
                     if given.startswith("c:") and e[f] not in framed:
                         e[f] = point(given) or e[f]
-            loop = _loop(s) if e["from"] == e["to"] and None not in e.values() else None
+            way, tips = ways and ways[k], (u[7] if k == 0 else "", u[8] if k == len(segs) - 1 else "")
+            loop = _loop(s, way) if e["from"] == e["to"] and None not in e.values() else None
+            curve, off = {}, None
+            if s[4] and s[4] not in ROUTE_OF and not loop and None not in e.values() and e["from"] != e["to"]:
+                curve = _curve(s[4], way, *(boxes[e[f]][0] for f in ("from", "to")))
             if None in e.values() or e["from"] == e["to"] and not loop:
+                off = "odd"
+            elif loop:
+                off = None if loop[2] else f"the loop at {e['from']} cannot be expressed"
+            elif s[4] in ROUTE_OF:
+                a, b = boxes[e["from"]][0], boxes[e["to"]][0]
+                for end_, centre, axis in ((s[2], a, s[4] == "hv"), (s[3], b, s[4] == "vh")):      # leaves across, arrives upright
+                    if end_.startswith("c:") and abs(_xy(end_[2:])[axis] - centre[axis]) > 2:
+                        off = f"the line from {e['from']} to {e['to']} does not run from centre to centre"
+            elif s[4]:
+                off = None if curve else f"the curve from {e['from']} to {e['to']} is not a simple bend"
+            elif _off_centre(s, boxes[e["from"]][0], boxes[e["to"]][0]):
+                off = f"the line from {e['from']} to {e['to']} does not run from centre to centre"
+            if off and way and free(path, u, [way], False, tips, (_pt(u[20]) if k == 0 else 0, _pt(u[21]) if k == len(segs) - 1 else 0)):
+                ends = tuple(e.values())
+                leave(*ends)
+                for lab in s[-1]:
+                    text_node(lab, ends)
+                    loose += [nodes[-1]["id"]] * (nodes[-1]["id"] in on_line)
+                continue
+            if off == "odd":
                 odd += 1
                 for lab in s[-1]:
                     text_node(lab, tuple(e.values()))
                 continue
-            tips = (u[7] if k == 0 else "", u[8] if k == len(segs) - 1 else "")
+            notes += [off] * bool(off)
             if loop:
-                e["loop"], backwards, exact = loop
+                shape, backwards, _ = loop
+                e.update(shape)
                 tips = tips[::-1] if backwards else tips
-                if not exact:
-                    notes.append(f"the loop at {e['from']} is not one of ours: above, right, below, left")
             _set_tips(e, tips, u)
+            gaps = (u[20] if k == 0 else "0pt", u[21] if k == len(segs) - 1 else "0pt")
+            for f, gap in zip(("gapstart", "gapend"), gaps[::-1] if loop and loop[1] else gaps):
+                if GAP[0] <= _decimal(_pt(gap)) <= GAP[1]:
+                    e[f] = _decimal(_pt(gap))
             if s[4] in ROUTE_OF:
                 e["route"] = ROUTE_OF[s[4]]
-                a, b = boxes[e["from"]][0], boxes[e["to"]][0]
-                for end_, centre, axis in ((s[2], a, s[4] == "hv"), (s[3], b, s[4] == "vh")):      # leaves across, arrives upright
-                    if end_.startswith("c:") and abs(_xy(end_[2:])[axis] - centre[axis]) > 2:
-                        notes.append(f"the line from {e['from']} to {e['to']} does not run from centre to centre")
-            elif s[4] and not loop:
-                bend = _bend(s[4])
-                if bend:
-                    e["bend"] = bend
-                else:
-                    notes.append(f"the curve from {e['from']} to {e['to']} is not a simple bend")
+                if corner:
+                    e["rounded"] = _radius(corner)
+            e.update(curve)
             where = f"the line from {e['from']} to {e['to']}"
             notes += _paint_notes(where, u, odd_paint.get(("p", path)) or odd_paint.get(("p", u[10])))
-            if not s[4] and _off_centre(s, boxes[e["from"]][0], boxes[e["to"]][0]):
-                notes.append(f"{where} does not run from centre to centre")
             if u[4] != "000000":
                 e["color"] = "#" + u[4]
             width = _pen(u)
@@ -1192,15 +1419,25 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
                 notes.append(f"the dash pattern of {where} cannot be expressed")
             else:
                 _dash(e, u, where, notes)
-            main, bend = 0, e.get("bend")
+            main = 0
+            # where a text on it lies: TikZ slides it along the line that was drawn
+            line = _bezier(way) if way and s[4] and s[4] not in ROUTE_OF else None
             for lab in s[-1]:
                 own = use.get(("n", lab[1]))
                 styled = lab[18] != "000000" or (own and own[3])      # colour, border or fill
-                side, pos = (0, 50) if styled else _loop_side(lab, corners[lab[1]], loop) if loop \
-                    else _angle_side(lab, corners[lab[1]], s[4]) if s[4] in ROUTE_OF else _side(lab, corners[lab[1]], bend)
+                plain = all(abs(float(v) - one) <= 0.001 for v, one in zip(lab[22].split(","), (1, 0, 0, 1))) and float(lab[23]) == 1
+                side, pos = (0, 50) if styled or not plain else _loop_side(lab, corners[lab[1]], line, loop[1]) if loop \
+                    else _angle_side(lab, corners[lab[1]], s[4]) if s[4] in ROUTE_OF else _side(lab, corners[lab[1]], line)
+                where_to = None if styled or not plain or side else _place(lab, corners[lab[1]], line, s[4] if s[4] in ROUTE_OF else "", loop and loop[1])
+                if where_to and not main:
+                    where_to, pos = where_to
+                    e["place"], side = where_to, 2
+                elif where_to and main == 2 and where_to == (PLACES[e["place"]], at) and "label2" not in e and not loop:
+                    e["label2"] = _template(lab, f"the second text on {where}", notes)
+                    second[id(e)] = lab
+                    continue
                 if loop and side < 0:          # inside a loop there is no place for our labels
                     side = 0
-                plain = all(abs(float(v) - one) <= 0.001 for v, one in zip(lab[22].split(","), (1, 0, 0, 1))) and float(lab[23]) == 1
                 if main and side == -main and pos == at and not loop and "label2" not in e and plain:
                     e["label2"] = _template(lab, f"the second text on {where}", notes)
                     second[id(e)] = lab
@@ -1212,10 +1449,6 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
                     loose += [nodes[-1]["id"]] * (nodes[-1]["id"] in on_line)
                     continue
                 e["label"] = _template(lab, f"the text on {where}", notes)
-                if any(abs(float(v) - one) > 0.001 for v, one in zip(lab[22].split(","), (1, 0, 0, 1))):
-                    notes.append(f"the text on {where} is rotated or scaled, which a scene cannot express")
-                if float(lab[23]) != 1:
-                    notes.append(f"the text on {where} is transparent, which a scene cannot express")
                 if pos != 50:
                     e["pos"] = pos
                 main, at = side, pos
@@ -1227,14 +1460,38 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
                         seen[id(turned)] = seen[id(e)]
                 kept.append(e)             # or Python would use its id() again
                 e = turned
+            if _percent(u[13]) != 100:
+                if "label" in e or not _percent(u[13]):
+                    notes.append(f"{where} is transparent, which a scene cannot express")
+                else:
+                    e["opacity"] = _percent(u[13])
             edges.append(e)
-            drawn_by[id(e)] = int(path)
+            drawn_by[id(e)] = int(use["p", path][23])
+            if way:
+                drawn[id(e)] = way, path, u, tips, gaps
             kept.append(e)
+    for _, _, tip, at, ahead, colour, width, number in (r for r in rows if r[0] == "A"):
+        curves.append((int(number), _mark(_xy(at), _xy(ahead), tip, colour, width)))
     for n in shapes:
         _take_over(n, nodes, points, edges, drawn_by, order, names)
         at = next((k for k, o in enumerate(nodes) if order.get(o["id"], 0) >= order[n["id"]]), len(nodes))
         nodes.insert(at, n)
+    nodes.sort(key=lambda n: order.get(n["id"], 0))
     _lead_to_nodes(nodes, points, edges, drawn_by, order, boxes)
+
+    def loosen(e):
+        """An edge -> a curve on its own, under the nodes; its texts stay where they are."""
+        way, path, u, tips, gaps = drawn[id(e)]
+        if not free(path, u, [way], False, tips, [_pt(g) for g in gaps]):
+            return False
+        leave(e["from"], e["to"])
+        for t in (told, second):
+            if id(e) in t:
+                text_node(t[id(e)], (None, None))
+        return True
+    sizes = {n: tuple(v / PT_PER_MM for v in (b[1][0], b[2][0], b[3][1], b[4][1])) for n, b in boxes.items() if len(b) == 5}
+    _sort_layers(nodes, points, edges, curves, drawn_by, order, sizes, drawn, loosen)
+    curves = [c for _, c in sorted(curves, key=lambda c: c[0])]
     used = {e[f] for e in edges for f in ("from", "to")}
     nodes = [n for n in nodes if n["shape"] != "point" or n["id"] in used] + [n for n in points if n["id"] in used]
     if not nodes and not curves:
@@ -1242,6 +1499,7 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
     parents = {u[10] for u in use.values()}          # \draw (a) edge (b): empty itself
     odd += sum(kind == "p" and u[3] != "" and path not in segments and path not in parents and path not in done
                for (kind, path), u in use.items())
+    notes += ["a shaded area cannot be expressed"] * any(kind == "p" and not (use.get((kind, path)) or "....")[3] for kind, path in odd_paint)
     if odd:
         notes.append(f"{odd} drawn line(s) or shape(s) are not connections between two nodes and cannot be expressed")
     scene = {"version": VERSION, "nodes": nodes, "edges": edges, **({"curves": curves} if curves else {})}
@@ -1258,7 +1516,7 @@ def draft_scene(records: str, cells=()) -> Optional[Draft]:
         r = (second if f == "label2" else told).get(id(o))
         if r:
             known[key] = text_of(r)
-    return Draft(scene, names, on_line, notes, {k: v for k, v in known.items() if v}, loose)
+    return Draft(scene, names, on_line, notes, {k: v for k, v in known.items() if v}, loose, freed)
 
 
 ROUTE_OF = {"hv": "-|", "vh": "|-"}
@@ -1273,70 +1531,193 @@ def _set_tips(e, tips, u):
 
 # ------------------------------------------------------- shapes drawn as paths
 def _subpaths(found):
-    """'m0pt,0pt;l1pt,0pt;z;' -> [(start, pieces, closed?, round corner)], pieces: ("l", p) or ("c", p, q, r)."""
-    out = []
+    """'m0pt,0pt;l1pt,0pt;z;' -> [(start, pieces, closed?, corners)], pieces: ("l", p) or ("c", p, q, r);
+    corners: for the start and the end of each piece its radius, or None."""
+    out, corner = [], None
     for t in filter(None, found.split(";")):
         kind, p = t[0], _xy(t[1:]) if t[1:] else None
         if kind == "m":
-            out.append([p, [], False, None])
+            out.append([p, [], False, [None]])
         elif kind == "r":
-            corner = p
+            at = p
         elif kind == "s":
-            (x, y), (w, h) = corner, p
-            out.append([corner, [("l", (x + w, y)), ("l", (x + w, y + h)), ("l", (x, y + h))], True, None])
+            (x, y), (w, h) = at, p
+            out.append([at, [("l", (x + w, y)), ("l", (x + w, y + h)), ("l", (x, y + h))], True, [corner] * 4])
         elif kind == "z":
             out[-1][2] = True
-        elif kind == "o":
-            if out:
-                out[-1][3] = max(p)
+            out[-1][3][0] = corner
         elif kind == "l":
             out[-1][1].append(("l", p))
+            out[-1][3].append(corner)
         elif kind == "a":
             handles = [p]
         elif kind == "b":
             handles.append(p)
         elif kind == "c":
             out[-1][1].append(("c", *handles, p))
+            out[-1][3].append(corner)
+        if kind == "o":
+            corner = max(p)
+        elif kind not in "rab":
+            corner = None
     return out
 
 
-def _shapes(found, segs, draw, fill):
-    """What of a path is a shape of its own: ([(kind, ...)], the count of what is left, is every area filled?).
-    Lines that the source draws from place to place stay edges, unless they only frame an area."""
+def _vertices(sub):
+    """Of straight pieces: ([point], the one radius of all its corners or None), or None if they differ."""
+    start, pieces, closed, corners = sub
+    points, radii = [], []
+    for p, c in zip([start] + [q[-1] for q in pieces], corners):
+        if not points or math.dist(p, points[-1]) > 0.02:
+            points.append(p)
+            radii.append(c)
+        else:
+            radii[-1] = radii[-1] or c
+    if closed and len(points) > 1 and math.dist(points[0], points[-1]) < 0.02:
+        points.pop()
+        radii[0] = radii[0] or radii.pop()
+    inner = radii if closed else radii[1:-1]
+    return (points, inner[0] if inner else None) if len(set(inner)) < 2 else None
+
+
+def _shapes(subs, segs, draw, fill):
+    """What of a path is a shape of its own: ([(kind, ...)], the count of what is left, is every area filled?,
+    what is left). Lines that the source draws from place to place stay edges, unless they only frame an area."""
     whole, left, areas = [], [], []
-    for sub in _subpaths(found):
-        start, pieces, closed, corner = sub
-        if not pieces:
+    for sub in subs:
+        if not sub[1]:
             continue
-        kinds = {p[0] for p in pieces}
-        shape = _ellipse(sub) if kinds == {"c"} else None
-        if not shape and kinds == {"c"} and not segs:
+        kinds, lines = {p[0] for p in sub[1]}, None
+        shape = _ellipse(sub) if kinds == {"c"} and not any(sub[3]) else None
+        if not shape and kinds == {"c"} and not segs and not any(sub[3]):
             shape = _smooth(sub)
         if shape:
             whole.append(shape)
-        elif kinds == {"l"}:
-            points = [start] + [p[1] for p in pieces]
-            points = [p for k, p in enumerate(points) if not k or math.dist(p, points[k - 1]) > 0.02]
-            if closed and len(points) > 1 and math.dist(points[0], points[-1]) < 0.02:
-                points.pop()
-            areas.append((sub, points))
+        elif kinds == {"l"} and (lines := _vertices(sub)) and len(lines[0]) > 1:
+            areas.append((sub, *lines))
         else:
             left.append(sub)
-    outline = False
+    outline, filled = False, True
     named = any(s[f].startswith("n:") for s in segs for f in (2, 3))
     curved = any(s[4] and s[4] not in ROUTE_OF for s in segs)
-    if not segs or fill and not named and not curved and not left and all(sub[2] for sub, _ in areas):
+    if not segs or fill and not named and not curved and not left and all(sub[2] for sub, _, _ in areas):
         outline = bool(segs)
-        whole += [_polygon(points, sub[2], sub[3]) for sub, points in areas]
-        if fill and draw:                      # an open line, filled: two things
-            whole = [w for w in whole if w[0] != "line" or w[2]] + [part for w in whole if w[0] == "line" and not w[2]
-                                                                       for part in (("area", *w[1:]), w)]
+        whole += [_polygon(points, sub[2], corner) for sub, points, corner in areas]
+        if not segs:
+            whole += [("path", *_free(sub)) for sub in left]
+            left = []
+        if fill:                               # an open line, filled: two things
+            whole = [w for w in whole if w[0] not in ("line", "path") or w[2]] + [part for w in whole if w[0] in ("line", "path") and not w[2]
+                                                                                 for part in (("area", *w[1:]), w)[:1 + draw]]
     else:
-        left += [sub for sub, _ in areas]
-        if fill:
-            whole += [("area", points, True, None, 0) for sub, points in areas if len(points) > 2]
+        filled = not left
+        if fill and filled:
+            whole += [("area", points, True, corner, 0, None) for sub, points, corner in areas if len(points) > 2]
+        left += [sub for sub, _, _ in areas]
     count = [len(left), *(sum(p[0] == k for sub in left for p in sub[1]) for k in "lc"), 0, sum(sub[2] for sub in left)]
-    return whole, (*count, outline), not any(p[0] == "c" for sub in left for p in sub[1])
+    return whole, (*count, outline), filled, left
+
+
+def _free(sub):
+    """-> points, closed?, corner, tension, handles: any path, in our words for a curve.
+    Corners that are not all the same, or beside a bend, are written out as the curves they are."""
+    start, pieces, closed, corners = sub
+    if all(p[0] == "l" for p in pieces):
+        lines = _vertices(sub)
+        if lines:
+            return lines[0], closed, lines[1], 0, None
+    pieces = [p if p[0] == "c" else ("l", p[1]) for p in pieces]
+    if closed and math.dist(start, pieces[-1][-1]) > 0.02:
+        pieces, corners = pieces + [("l", start)], corners + [corners[0]]
+    points, handles, at = [start], [], start
+    cut = [None] * (len(pieces) + 1)           # around each corner: where its curve begins and ends
+    for k in range(len(cut)):
+        before = pieces[k - 1] if k else pieces[-1] if closed else None
+        after = pieces[k] if k < len(pieces) else pieces[0] if closed else None
+        if corners[k] and before and after:
+            here = pieces[k - 1][-1] if k else start
+            back = before[2] if before[0] == "c" else (pieces[k - 2][-1] if k > 1 else start) if k else pieces[-2][-1]
+            on = after[1]
+            cut[k] = [(here[0] + (q[0] - here[0]) * f, here[1] + (q[1] - here[1]) * f) for q, share in ((back, 1), (back, 0.4477), (on, 0.4477), (on, 1))
+                      for f in [share * corners[k] / (math.dist(q, here) or 1)]]
+    if cut[0]:
+        points = [cut[0][3]]
+    for k, p in enumerate(pieces, 1):
+        points.append(cut[k][0] if cut[k] else p[-1])
+        handles.append((p[1], p[2]) if p[0] == "c" else None)
+        if cut[k] and (k < len(pieces) or closed):
+            points.append(cut[k][3])
+            handles.append((cut[k][1], cut[k][2]))
+    if closed:
+        points.pop()
+        while len(points) < 3 and any(handles):
+            k = next(k for k, h in enumerate(handles) if h)
+            p = points[k], *handles[k], points[(k + 1) % len(points)]
+            half = lambda u, v: tuple((a + b) / 2 for a, b in zip(u, v))
+            a, m, b = half(p[0], p[1]), half(p[1], p[2]), half(p[2], p[3])
+            points.insert(k + 1, half(half(a, m), half(m, b)))
+            handles[k:k + 1] = [(a, half(a, m)), (half(m, b), b)]
+    return points, closed, None, 0, handles if any(handles) else None
+
+
+def _thinned(points, near=0.05):
+    """The corners without which a line of many points would look different (Douglas and Peucker)."""
+    keep, todo = {0, len(points) - 1}, [(0, len(points) - 1)]
+    while todo:
+        i, j = todo.pop()
+        (ax, ay), (bx, by) = points[i], points[j]
+        length = math.dist(points[i], points[j])
+        off = [abs((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / length if length > 0.01 else math.dist((x, y), (ax, ay)) for x, y in points[i + 1:j]]
+        if off and max(off) > near:
+            k = i + 1 + off.index(max(off))
+            keep.add(k)
+            todo += [(i, k), (k, j)]
+    return [points[k] for k in sorted(keep)]
+
+
+def _in_parts(what, kind, filled):
+    """A line with more points than a scene gives one curve, as several that go on from each other."""
+    points, closed, corner, tension, handles = what
+    if not handles and not tension and not corner:
+        points = _thinned(points)
+    if len(points) <= CURVE_POINTS or filled or kind == "area" or corner or tension:
+        return [what]
+    if closed:
+        points, handles = [*points, points[0]], handles and list(handles)
+    step = CURVE_POINTS - 1
+    return [(points[k:k + step + 1], False, None, 0, handles and (handles[k:k + step] if any(handles[k:k + step]) else None)) for k in range(0, len(points) - 1, step)]
+
+
+def _cut_short(what, start, end):
+    """`shorten <=..., shorten >=...`: TikZ moves the ends towards what is next to them."""
+    points, closed, corner, tension, handles = what
+    if closed or len(points) < 2 or not start and not end or tension:
+        return what
+    points = list(points)
+    near = [handles[0][0] if handles and handles[0] else points[1], handles[-1][1] if handles and handles[-1] else points[-2]]
+    for k, q, gap in ((0, near[0], start), (-1, near[1], end)):
+        p, far = points[k], math.dist(points[k], q) or 1
+        points[k] = tuple(a + (b - a) * gap / far for a, b in zip(p, q))
+    return points, closed, corner, tension, handles
+
+
+def _along(subs, segs):
+    """For every line from place to place the piece of the path that it drew, or None
+    if the two do not go together one by one."""
+    flat = []
+    for start, pieces, closed, _ in subs:
+        at = start
+        for p in pieces + ([("l", start)] if closed and pieces and math.dist(start, pieces[-1][-1]) > 0.02 else []):
+            flat.append((at, p))
+            at = p[-1]
+    out = []
+    for s in segs:
+        take, kind = (2, "l") if s[4] in ROUTE_OF else (1, "c" if s[4] else "l")
+        here, flat = flat[:take], flat[take:]
+        if len(here) < take or any(p[0] != kind for _, p in here):
+            return None
+        out.append([here[0][0], [p for _, p in here], False, [None] * (take + 1)])
+    return None if flat else out
 
 
 def _ellipse(sub):
@@ -1371,7 +1752,7 @@ def _smooth(sub):
             return None
         p.pop()
     n, pairs = len(p), []
-    if n < 3:
+    if not 3 <= n <= CURVE_POINTS:
         return None
     for i, (_, h1, h2, _) in enumerate(pieces):
         for h, j, sign in ((h1, i, 1), (h2, i + 1, -1)):
@@ -1383,7 +1764,7 @@ def _smooth(sub):
     share = sum(h[0] * w[0] + h[1] * w[1] for h, w in pairs) / size if size else 0
     if any(math.dist(h, (share * w[0], share * w[1])) > 0.3 for h, w in pairs):
         return None
-    return "line", p, closed, None, share / 0.02775
+    return "line", p, closed, None, share / 0.02775, None
 
 
 def _polygon(points, closed, corner):
@@ -1391,29 +1772,43 @@ def _polygon(points, closed, corner):
         (ax, ay), (bx, by), (cx, cy), (dx, dy) = points
         if all(abs(v) < 0.05 for v in (ay - by, bx - cx, cy - dy, dx - ax)) or all(abs(v) < 0.05 for v in (ax - bx, by - cy, cx - dx, dy - ay)):
             return "rectangle", ((ax + cx) / 2, (ay + cy) / 2), abs(cx - ax), abs(cy - ay), corner
-    return "line", points, closed, corner, 0
+    return "line", points, closed, corner, 0, None
 
 
-def _draw_shape(kind, what, u, tips, taken, notes, layer):
+def _draw_shape(kind, what, u, tips, taken, notes, layer, filled=True):
     """-> (node or curve, can a scene hold it?)"""
-    draw, fill = "draw" in u[3], "fill" in u[3]
-    if kind in ("line", "area"):
-        points, closed, corner, tension = what
-        c = {"points": [[_mm(x), _mm(y)] for x, y in points]}
-        c["points"] = [q for k, q in enumerate(c["points"]) if not k or q != c["points"][k - 1]]
-        least = 3 if closed else 2
-        if not least <= len(c["points"]) <= CURVE_POINTS or any(abs(v) > XY_MAX for q in c["points"] for v in q) \
-                or not TENSION[0] <= tension <= TENSION[1] + 0.03:
+    draw, fill = "draw" in u[3] and _percent(u[13]) > 0, "fill" in u[3] and filled and _percent(u[14]) > 0
+    if fill and u[17]:                         # hatched: not as a dark area
+        u = [*u[:5], "D9D9D9", *u[6:]]
+    if kind in ("line", "area", "path"):
+        points, closed, corner, tension, handles = what
+        if not handles and not tension and not corner and len(points) > 24:
+            points = _thinned(points)
+        c, rough = {"points": [[_mm(x), _mm(y)] for x, y in points]}, []
+        if handles:
+            rough = [q and [_mm(v) for p in q for v in p] for q in handles]
+            keep = [k for k, p in enumerate(c["points"]) if rough[k:k + 1] != [None] or p != c["points"][(k + 1) % len(points)]]      # not a straight piece of no length
+            rough = [rough[k] for k in keep if k < len(rough)]
+            c["points"] = [c["points"][k] for k in keep]
+        else:
+            c["points"] = [q for k, q in enumerate(c["points"]) if not k or q != c["points"][k - 1]]
+            if closed and len(c["points"]) > 1 and c["points"][0] == c["points"][-1]:
+                c["points"].pop()
+        least = 2 if handles or not closed else 3
+        if not least <= len(c["points"]) <= CURVE_POINTS or any(abs(v) > XY_MAX for q in c["points"] + [q for q in rough if q] for v in q) \
+                or not TENSION[0] <= tension <= TENSION[1] + 0.03 or closed and len(c["points"]) < 3 and not handles:
             return None, False
         who, o = "an area" if fill else "a line", c
         if closed:
             c["closed"] = True
         tension = min(TENSION[1], max(0, _decimal(tension)))
-        if tension != 7:
+        if any(rough):
+            c["handles"] = rough
+        elif tension != 7:
             c["tension"] = tension
-        if corner:
-            notes.append(f"the round corners of {who} cannot be expressed")
-        fill, draw = fill and (closed or kind == "area"), draw and kind == "line"
+        if corner and not handles:
+            c["rounded"] = _radius(corner)
+        fill, draw = fill and (closed or kind == "area"), draw and kind != "area"
         if u[15] and draw:
             notes.append(f"{who} is a double line, which a scene cannot express")
         if draw and not closed:
@@ -1427,9 +1822,9 @@ def _draw_shape(kind, what, u, tips, taken, notes, layer):
         taken.add(o["id"])
         who = f"the {kind} {o['id']}"
         if corner and corner[0]:
-            o["rounded"] = True
-            if abs(corner[0] - 4) > 0.1:
-                notes.append(f"{who} has another corner radius than ours (4pt)")
+            o["rounded"] = _radius(corner[0])
+        if draw and u[15]:
+            _double(o, u, who, notes)
     if draw:
         o["draw"] = "#" + u[4]
         if _line_width(_pen(u)):
@@ -1437,9 +1832,113 @@ def _draw_shape(kind, what, u, tips, taken, notes, layer):
         _dash(o, u, who, notes)
     if fill:
         o["fill"] = "#" + u[5]
-    if kind != "area" or not draw:
-        notes += _paint_notes(who, u, layer, node="points" not in o)
+    if kind != "area" or "draw" not in u[3]:
+        notes += _paint_notes(who, u, layer)
+    line, area = _percent(u[13]), _percent(u[14])
+    if draw and line != 100 and ("points" not in o or fill):
+        notes.append(f"the line of {who} is transparent, which a scene cannot express")
+    if (area if fill else line) != 100 and (draw or fill):
+        o["opacity"] = area if fill else line
     return o, bool(draw or fill)
+
+
+def _mark(at, ahead, tip, colour, width):
+    """An arrowhead in the middle of a line: a very short line of its own, over that line."""
+    w = _pt(width)
+    dx, dy = (v / (math.dist(at, ahead) or 1) for v in (ahead[0] - at[0], ahead[1] - at[1]))
+    back = 4 + 4.5 * w
+    c = {"points": [[_mm(at[0] - dx * back), _mm(at[1] - dy * back)], [_mm(at[0]), _mm(at[1])]], "tension": 0, "draw": "#" + colour, "arrow": "->"}
+    if _line_width(width):
+        c["width"] = _line_width(width)
+    if tip in TIPS:
+        c["endtip"] = tip
+    return c
+
+
+def _reach(o):
+    """(x0, x1, y0, y1) of a node or a curve."""
+    if "points" in o:
+        q = o["points"] + [h[k:k + 2] for h in o.get("handles", ()) if h for k in (0, 2)]
+        return min(x for x, _ in q), max(x for x, _ in q), min(y for _, y in q), max(y for _, y in q)
+    w, h = o.get("minw", 0) / 2, o.get("minh", 0) / 2
+    return o["x"] - w, o["x"] + w, o["y"] - h, o["y"] + h
+
+
+def _meet(a, b):
+    return a[0] < b[1] and b[0] < a[1] and a[2] < b[3] and b[2] < a[3]
+
+
+def _as_curve(n):
+    """A shape without a text -> the same, as a curve."""
+    x, y, w, h = n["x"], n["y"], n["minw"] / 2, n["minh"] / 2
+    c = {"points": [[x + w, y], [x, y + h], [x - w, y], [x, y - h]], "closed": True}
+    if n["shape"] == "rectangle":
+        c = {"points": [[x - w, y - h], [x + w, y - h], [x + w, y + h], [x - w, y + h]], "closed": True, "tension": 0}
+    else:
+        k = 0.5523
+        c["handles"] = [[x + w, y + k * h, x + k * w, y + h], [x - k * w, y + h, x - w, y + k * h],
+                        [x - w, y - k * h, x - k * w, y - h], [x + k * w, y - h, x + w, y - k * h]]
+    for f in ("points", "handles"):
+        if f in c:
+            c[f] = [[_decimal(v, 0) for v in q] for q in c[f]]
+    c.update((f, n[f]) for f in ("draw", "fill", "width", "dashed", "dash", "rounded", "opacity") if f in n)
+    return c
+
+
+def _sort_layers(nodes, points, edges, curves, drawn_by, order, sizes, drawn, loosen):
+    """Our curves lie under the nodes and our lines over them. Where the source painted in another
+    order, and it shows, a shape without a text or a line becomes a curve."""
+    used = {e[f] for e in edges for f in ("from", "to")}
+    while True:
+        under = next((n for n in nodes if n["id"] in order and "fill" in n and "minw" in n and "minh" in n and n["id"] not in used and "label" not in n
+                      and "double" not in n and n["shape"] in ("rectangle", "circle", "ellipse") and not n.get("rotate")
+                      and any(number > order[n["id"]] and _meet(_reach(n), _reach(c)) for number, c in curves)), None)
+        if under:
+            nodes.remove(under)
+            curves.append((order[under["id"]], _as_curve(under)))
+            continue
+        over = [(order[n["id"]], sizes.get(n["id"]) or _reach(n), n["id"]) for n in nodes if n["id"] in order and "fill" in n]
+        over += [(k, _reach(c), None) for k, c in curves if "fill" in c or _pt_of(c.get("width")) > 3]
+        for e in edges:
+            if id(e) not in drawn or "double" in e:
+                continue
+            dots = _dots(drawn[id(e)][0])
+            if any(k > drawn_by[id(e)] and name not in (e["from"], e["to"]) and not _ends_there(dots, box)
+                   and _hidden(dots, box) for k, box, name in over) and loosen(e):
+                break
+        else:
+            return
+        edges.remove(e)
+
+
+def _dots(way):
+    """Places along a piece of a path, in mm."""
+    out, at = [], way[0]
+    for p in way[1]:
+        q = [at, *p[1:]] if p[0] == "c" else [at, at, p[1], p[1]]
+        for k in range(41):
+            t = k / 40
+            w = (1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t, t ** 3
+            out.append(tuple(sum(a * b[i] for a, b in zip(w, q)) / PT_PER_MM for i in (0, 1)))
+        at = p[-1]
+    return out
+
+
+def _hidden(dots, box):
+    """Does the line run through the box, or for a while along its border?"""
+    def within(rim):
+        return sum(box[0] + rim < x < box[1] - rim and box[2] + rim < y < box[3] - rim for x, y in dots)
+    return within(0.1) > 0 or within(-0.05) > 3
+
+
+def _pt_of(width):
+    return LINE_WIDTH.get(width, width) or 0.4
+
+
+def _ends_there(dots, box):
+    """A dot at the end of a line: our lines are drawn over it in the same colour, or stop at it."""
+    small = max(box[1] - box[0], box[3] - box[2]) <= 3
+    return small and any(box[0] <= x <= box[1] and box[2] <= y <= box[3] for x, y in (dots[0], dots[-1]))
 
 
 def _take_over(dot, nodes, points, edges, drawn_by, order, names):
@@ -1503,22 +2002,25 @@ def _off_centre(s, a, b):
 
 
 def _dash_name(pattern, w):
-    """'{3pt}{2pt}' -> 'densely dashed', or "" for a pattern that is not ours."""
+    """'{3pt}{2pt}' -> ('densely dashed', True); False: the nearest, for a pattern that is not ours."""
     parts = re.findall(r"\{([^{}]*)\}", pattern.replace("\\pgflinewidth", f"{w}pt").replace("\\the", ""))
     try:
         found = [_pt(p.strip()) for p in parts]
     except ValueError:
-        return ""
+        return "dashed", False
     ours = {"dashed": (3, 3), "densely dashed": (3, 2), "dotted": (w, 2), "densely dotted": (w, 1), "dashdotted": (3, 2, w, 2)}
-    return next((name for name, p in ours.items()
-                 if len(p) == len(found) and all(abs(a - b) < 0.01 for a, b in zip(p, found))), "")
+    for name, p in ours.items():
+        if len(p) == len(found) and all(abs(a - b) < 0.01 for a, b in zip(p, found)):
+            return name, True
+    far = lambda p: sum(abs(a - b) for a, b in zip(p, found)) if len(p) == len(found) else 1000 + abs(sum(p) / len(p) - sum(found) / max(1, len(found)))
+    return min(ours, key=lambda name: far(ours[name])), False
 
 
 def _dash(o, u, what, notes):
     if u[9]:
-        known = _dash_name(u[9], _pt(_pen(u)))
-        if known and known != "dashed":
-            o["dash"] = known
+        name, known = _dash_name(u[9], _pt(_pen(u)))
+        if name != "dashed":
+            o["dash"] = name
         else:
             o["dashed"] = True
         if not known:
@@ -1530,16 +2032,25 @@ def _pen(u):
     return f"{(_pt(u[6]) - _pt(u[15])) / 2}pt" if u[15] else u[6]
 
 
-def _paint_notes(what, u, layer, node=False) -> list:
+def _percent(opacity):
+    return max(0, min(100, round(100 * float(opacity))))
+
+
+def _radius(pt):
+    """True is ours, 4pt."""
+    return True if abs(pt - 4) < 0.1 else max(RADIUS[0], min(RADIUS[1], _decimal(pt)))
+
+
+def _double(o, u, what, notes):
+    o["double"] = True
+    if abs(_pt(u[15]) - 0.6) > 0.05:
+        notes.append(f"the distance between the two lines of {what} cannot be expressed: ours is 0.6pt")
+
+
+def _paint_notes(what, u, layer) -> list:
     """What a scene cannot say about the way a path or a border is painted."""
     draw, fill = "draw" in u[3], "fill" in u[3]
     found = []
-    if draw and float(u[13]) != 1 or fill and float(u[14]) != 1:
-        found.append("is transparent")
-    if draw and u[15] and node:
-        found.append("is a double line")
-    if u[16]:
-        found.append("is decorated")
     if fill and u[17] or layer:
         found.append("has a pattern, a shading or a shadow")
     if draw and not WIDTH[0] - 0.02 <= _pt(_pen(u)) <= WIDTH[1]:
@@ -1548,6 +2059,8 @@ def _paint_notes(what, u, layer, node=False) -> list:
 
 
 def _draft_node(r, u, box, taken, notes, odd_paint):
+    if _read_text(r[24]) == "":                # a box of a given width with nothing in it
+        r[10] = ""
     n = {"id": unique_id(_source_name(r) or "t", taken), "shape": r[4]}
     taken.add(n["id"])
     if r[4] == "coordinate":
@@ -1556,9 +2069,12 @@ def _draft_node(r, u, box, taken, notes, odd_paint):
         return n
     who = f"node {n['id']}"
     if u:
-        notes += _paint_notes(who, u, odd_paint.get(("n", r[1])), node=True)
-    if any(abs(float(v) - one) > 0.001 for v, one in zip(r[22].split(","), (1, 0, 0, 1))):
-        notes.append(f"{who} is rotated or scaled, which a scene cannot express")
+        notes += _paint_notes(who, u, odd_paint.get(("n", r[1])))
+    aa, ab, ba, bb = (float(v) for v in r[22].split(","))
+    scale, turn = math.hypot(aa, ab), math.degrees(math.atan2(ab, aa))
+    if abs(aa - bb) > 0.01 * scale or abs(ab + ba) > 0.01 * scale or not SCALE[0] <= scale <= SCALE[1]:
+        notes.append(f"{who} is slanted, mirrored or scaled, which a scene cannot express")
+        scale, turn = 1.0, 0.0
     if r[10] and float(r[23]) != 1:
         notes.append(f"the text of {who} is transparent, which a scene cannot express")
     aspect = 1.0
@@ -1572,43 +2088,58 @@ def _draft_node(r, u, box, taken, notes, odd_paint):
     if n["shape"] not in SHAPES:
         notes.append(f"{who} has the shape {r[4]!r}, which a scene cannot express")
         n["shape"] = "rectangle"
-    # `right=of a` puts a text at 4.014: nobody sees the difference to 4, and 4 is easier to read
-    n["x"], n["y"] = (max(-XY_MAX, min(XY_MAX, _mm(v, 0.16 if r[10] else 0.03))) for v in box[0])
+    # `right=of a` puts a text at 4.003: nobody sees the difference to 4, and 4 is easier to read
+    n["x"], n["y"] = (max(-XY_MAX, min(XY_MAX, _mm(v, 0.05 if r[10] else 0.03))) for v in box[0])
     mode = u[3] if u else ""
-    line = _pt(u[6]) if u else 0.4
+    line = _pt(_pen(u)) if u else 0.4
+    wide, high = (math.dist(box[1], box[2]) / scale, math.dist(box[3], box[4]) / scale) if len(box) == 5 else (0, 0)
     # A minimum size is copied. Uneven padding, a matrix or a fixed text width has no
     # field of its own, so the finished size is given as the minimum instead.
     sepx, sepy = _pt(r[7]), _pt(r[8])
     padded = r[9] or r[19] or abs(sepx - sepy) > 0.1
     if not padded and abs(sepx - 3.333) > 0.01 and 0 <= sepx <= PAD_MAX:
         n["pad"] = _decimal(sepx)
-    for f, asked, lo, hi, axis in (("minw", r[5], 1, 2, 0), ("minh", r[6], 3, 4, 1)):
+    for f, asked, whole in (("minw", r[5], wide), ("minh", r[6], high)):
         size = _pt(asked)
         if padded and len(box) == 5 and ("draw" in mode or "fill" in mode):
-            size = max(size, box[hi][axis] - box[lo][axis] - line)
+            size = max(size, whole - line)
         if SIZE_MIN <= _mm(size) <= SIZE_MAX and abs(size - 1) > 0.011:      # 1pt is TikZ's default
             n[f] = _mm(size)
     if mode and not r[10] and len(box) == 5:   # only its size: is it the right one?
         sep = 2 * n.get("pad", 3.333) * {"rectangle": 1, "diamond": 1 + aspect}.get(n["shape"], math.sqrt(2))
-        ours, real = max(sep, n.get("minw", 0) * PT_PER_MM, 1), box[2][0] - box[1][0] - ("draw" in mode) * line
+        ours, real = max(sep, n.get("minw", 0) * PT_PER_MM, 1), wide - ("draw" in mode) * line
         if abs(ours - real) > 0.15 * real:
             notes.append(f"{who} is {real / PT_PER_MM:.1f} mm wide, but comes out with {ours / PT_PER_MM:.1f} mm")
     if "draw" in mode:
         n["draw"] = "#" + u[4]
-    if "fill" in mode:
-        n["fill"] = "#" + u[5]
+        if _percent(u[13]) != 100:
+            notes.append(f"the border of {who} is transparent, which a scene cannot express")
+        if u[15] and not u[9]:
+            _double(n, u, who, notes)
+    if "fill" in mode and _percent(u[14]):
+        n["fill"] = "#" + u[5] if not u[17] else "#D9D9D9"
+        if _percent(u[14]) != 100:
+            n["opacity"] = _percent(u[14])
     if r[18] != "000000":
         n["textcolor"] = "#" + r[18]
     if "draw" in n:
         _dash(n, u, f"the border of {who}", notes)
-    if "draw" in n and _line_width(u[6]):
-        n["width"] = _line_width(u[6])
+    if "draw" in n and _line_width(_pen(u)):
+        n["width"] = _line_width(_pen(u))
     if r[17] and n["shape"] == "rectangle" and ("draw" in n or "fill" in n):
-        n["rounded"] = True
-        if any(abs(_pt(v) - 4) > 0.1 for v in re.findall(r"[\d.]+pt", r[17])):
-            notes.append(f"{who} has another corner radius than ours (4pt)")
+        n["rounded"] = _radius(max(_pt(v) for v in re.findall(r"[\d.]+pt", r[17])))
     if r[10]:
         n["label"] = _template(r, who, notes)
+    else:                                      # nothing in it to scale: simply another size
+        for f in ("minw", "minh", "pad"):
+            if f in n and abs(scale - 1) > 0.001:
+                n[f] = _decimal(n[f] * scale)
+        scale, turn = 1, turn if n["shape"] != "circle" else 0
+    scale, turn = _decimal(scale), _decimal(turn)
+    if scale != 1:
+        n["scale"] = scale
+    if turn:
+        n["rotate"] = 180 if turn == -180 else turn
     return n
 
 
@@ -1650,39 +2181,121 @@ def _line_width(pt):
     return None if name == "thin" else name or (int(w) if w == int(w) else w)
 
 
-def _bend(spec):
-    """'30,150,1' -> 30, or None if it is not what `bend left=…` means."""
-    if spec[:1] == "a":
-        return None
-    out, into, loose = (float(v) for v in spec.split(","))
-    b = round(out)
-    ok = abs((180 - out - into) % 360) < 1 and abs(loose - 1) < 0.01 and 1 <= abs(b) <= BEND_MAX
-    return b if ok else None
+def _whole_turn(deg):
+    """An angle from -180 (not included) to 180, with at most two decimals."""
+    v = _decimal((deg + 180) % 360 - 180)
+    return 180 if v == -180 else v
 
 
-def _loop(s):
-    """(side, is it drawn the other way round?, is it exactly ours?) for a line from a node to itself."""
+def _looseness(loose, usual):
+    loose = _decimal(loose, 0.01)
+    return {} if loose == usual else {"loose": loose} if LOOSE[0] <= loose <= LOOSE[1] else None
+
+
+def _turned(deg, by):
+    """The smaller angle between two directions."""
+    return abs((deg - by + 180) % 360 - 180)
+
+
+def _angles(way, out, into):
+    """The directions on the paper in which the line really leaves and arrives: a scope may be turned
+    or mirrored. Where that says nothing else, as they are written."""
+    if not way:
+        return out, into
+    start, h1, h2, end = _bezier(way)
+    seen = [math.degrees(math.atan2(h[1] - p[1], h[0] - p[0])) if math.dist(h, p) > 1 else told for p, h, told in ((start, h1, out), (end, h2, into))]
+    return tuple(told if _turned(told, real) < 1 else real for told, real in zip((out, into), seen))
+
+
+def _curve(spec, way, a, b):
+    """'30,150,1' -> {"bend": 30}; 'a30,150,1' -> {"out": 30, "in": 150}; {} if the curve that TikZ
+    drew (way) between the nodes with these centres is not the one that we would draw."""
+    out, into, loose = (float(v) for v in spec.lstrip("a").split(","))
+    swing, ahead = _looseness(loose, 1), math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
+    if swing is None:
+        return {}
+    e = {}
+    if spec[0] != "a":
+        whole, chord = round(out), ahead           # the handles turn with the line between the two borders
+        if way:
+            chord = math.degrees(math.atan2(way[1][-1][-1][1] - way[0][1], way[1][-1][-1][0] - way[0][0]))
+        out, into = _angles(way, chord + out, chord + into)
+        bend = next((v for v in (whole, -whole) if 1 <= abs(v) <= BEND_MAX and _turned(out, chord + v) < 1 and _turned(into, chord + 180 - v) < 1), None)
+        if bend:
+            e, out, into = {"bend": bend}, ahead + bend, ahead + 180 - bend
+    else:
+        out, into = _angles(way, out, into)
+    e = e or {"out": _whole_turn(out), "in": _whole_turn(into)}
+    if way and not (_leaves(way, a, out, False) and _leaves(way, b, into, True) and _swings(way, loose, 0)):
+        return {}
+    return {**e, **swing}
+
+
+def _leaves(way, centre, deg, last):
+    """Does the line meet the node where a ray from its centre in this direction does?"""
+    p = way[1][-1][-1] if last else way[0]
+    dx, dy = p[0] - centre[0], p[1] - centre[1]
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    return math.hypot(dx, dy) < 1.5 or abs(dx * s - dy * c) < 1.5 and dx * c + dy * s > 0
+
+
+def _swings(way, loose, least):
+    """Are its handles as long as the looseness makes them? Not with `distance=...`."""
+    start, h1, h2, end = _bezier(way)
+    want = max(least, 0.3915 * loose * math.dist(start, end))
+    return all(abs(math.dist(p, h) - want) < 0.06 * want + 1 for p, h in ((start, h1), (end, h2)))
+
+
+def _loop(s, way):
+    """(its fields, is it drawn the other way round?, is it exactly ours?) for a line from a node to itself."""
     if s[4][:1] != "a":
         return None
     out, into, loose = (float(v) for v in s[4][1:].split(","))
-    far = lambda a, b: abs((a - b + 180) % 360 - 180)
+    (out, into), far = _angles(way, out, into), _turned
     side, back = min(((k, b) for k in LOOPS for b in (False, True)),
                      key=lambda c: far(out, LOOPS[c[0]][c[1]]) + far(into, LOOPS[c[0]][not c[1]]))
-    off = far(out, LOOPS[side][back]) + far(into, LOOPS[side][not back])
-    return side, back, off < 1 and abs(loose - 8) < 0.01
+    swing = _looseness(loose, 8)
+    fits = swing is not None and (not way or _swings(way, loose, 0 if swing else 5 * PT_PER_MM))
+    if far(out, LOOPS[side][back]) + far(into, LOOPS[side][not back]) < 1:
+        return {"loop": side, **(swing or {})}, back, fits
+    return {"out": _whole_turn(out), "in": _whole_turn(into), **(swing or {})}, False, fits
 
 
-def _loop_side(r, box, loop):
-    side, back, _ = loop
-    if not r[15] or not r[16]:
+def _bezier(way):
+    return [way[0], *way[1][0][1:]]
+
+
+def _loop_side(r, box, line, back):
+    if not r[15] or not r[16] or not line:
         return 0, 50
-    a, b, t = _xy(r[15]), _xy(r[16]), float(r[14])
+    t = float(r[14])
     if back:
-        a, b, t = b, a, 1 - t
-    d = max(5 * PT_PER_MM, 8 * 0.3915 * math.dist(a, b))
-    (ox, oy), (ix, iy) = ((d * math.cos(math.radians(v)), d * math.sin(math.radians(v))) for v in LOOPS[side])
+        line, t = line[::-1], 1 - t
     pos = round(100 * t)
-    return (_auto_at([a, (a[0] + ox, a[1] + oy), (b[0] + ix, b[1] + iy), b], t, box), pos) if POS[0] <= pos <= POS[1] else (0, 50)
+    return (_auto_at(line, t, box), pos) if POS[0] <= pos <= POS[1] else (0, 50)
+
+
+def _place(r, box, line, route, back):
+    """(above, below, left or right of its point on the line, where that is in percent) or None."""
+    if not r[15] or not r[16] or len(box) != 5 or not r[10]:
+        return None
+    a, b, t = _xy(r[15]), _xy(r[16]), float(r[14])
+    pos = round(100 * t)
+    if not POS[0] <= pos <= POS[1]:
+        return None
+    if line:
+        w = (1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t, t ** 3
+        x, y = (sum(k * q[i] for k, q in zip(w, line)) for i in (0, 1))
+    else:
+        if route:
+            corner = (b[0], a[1]) if route == "hv" else (a[0], b[1])
+            a, b, t = (a, corner, 2 * t) if t < 0.5 else (corner, b, 2 * t - 1)
+        x, y = (p + t * (q - p) for p, q in zip(a, b))
+    w, h = (box[2][0] - box[1][0]) / 2, (box[4][1] - box[3][1]) / 2
+    for place, dx, dy in (("above", 0, h), ("below", 0, -h), ("left", -w, 0), ("right", w, 0)):
+        if math.dist(box[0], (x + dx, y + dy)) < 1.5:
+            return place, 100 - pos if back else pos
+    return None
 
 
 def _angle_side(r, box, way):
@@ -1695,42 +2308,42 @@ def _angle_side(r, box, way):
     pos = round(100 * t)
     if math.dist(a, b) < 1 or not POS[0] <= pos <= POS[1]:
         return 0, 50
-    return _auto_side(a, b, math.dist(a, b), 0, t2, box), pos
+    return _auto_side(a, b, math.dist(a, b), t2, box), pos
 
 
-def _side(r, box, bend):
+def _side(r, box, line):
     """Where a path label sits, seen along the edge: 1 left, -1 right, 0 elsewhere;
-    and how far along, in percent."""
+    and how far along, in percent. `line`: the points of the curve, None if it is straight."""
     if not r[15] or not r[16]:
         return 0, 50
-    pos, centre = round(float(r[14]) * 100), box[0]
+    t = float(r[14])
+    pos, centre = round(t * 100), box[0]
     if not POS[0] <= pos <= POS[1]:
         return 0, 50
-    (ax, ay), (bx, by) = _xy(r[15]), _xy(r[16])
-    dx, dy = bx - ax, by - ay
-    length = math.hypot(dx, dy)
+    a, b = _xy(r[15]), _xy(r[16])
+    length = math.dist(a, b)
     if length < 1:
         return 0, 50
     if pos != 50:
-        return _auto_side((ax, ay), (bx, by), length, bend or 0, float(r[14]), box), pos
-    off = (dx * (centre[1] - (ay + by) / 2) - dy * (centre[0] - (ax + bx) / 2)) / length
-    if bend:                               # the curve bulges to the left for bend > 0
-        off -= length * math.sin(math.radians(bend)) * 0.294   # the top of the curve
-    return 0 if abs(off) < 3 else 1 if off > 0 else -1, 50
+        return _auto_at(line, t, box) if line else _auto_side(a, b, length, t, box), pos
+    p = line or [a, tuple((2 * u + v) / 3 for u, v in zip(a, b)), tuple((u + 2 * v) / 3 for u, v in zip(a, b)), b]
+    x, y = (sum(k * q[i] for k, q in zip((0.125, 0.375, 0.375, 0.125), p)) for i in (0, 1))
+    dx, dy = (p[3][i] + p[2][i] - p[1][i] - p[0][i] for i in (0, 1))
+    off = (dx * (centre[1] - y) - dy * (centre[0] - x)) / (math.hypot(dx, dy) or 1)
+    if abs(off) < 3 or len(box) == 5 and not _auto_at(p, 0.5, box):
+        return 0, 50
+    return 1 if off > 0 else -1, 50
 
 
-def _auto_side(a, b, length, bend, t, box):
+def _auto_side(a, b, length, t, box):
     """Off the middle a label is ours only if it is where `auto` would put it: TikZ
     slides it along the line, and there `above` and `auto` part soon."""
     ux, uy = (b[0] - a[0]) / length, (b[1] - a[1]) / length
-    c, s = math.cos(math.radians(bend)), math.sin(math.radians(bend))
-    h = 0.3915 * length if bend else length / 3          # a straight line is a curve, too
-    p = [a, (a[0] + h * (ux * c - uy * s), a[1] + h * (uy * c + ux * s)),
-         (b[0] - h * (ux * c + uy * s), b[1] - h * (uy * c - ux * s)), b]
-    return _auto_at(p, t, box)
+    h = length / 3                                       # a straight line is a curve, too
+    return _auto_at([a, (a[0] + h * ux, a[1] + h * uy), (b[0] - h * ux, b[1] - h * uy), b], t, box)
 
 
-def _auto_at(p, t, box):
+def _auto_at(p, t, box, near=2):
     """1 or -1 if the text is where `auto` puts it, left or right of the curve p at t; else 0."""
     if len(box) != 5:
         return 0
@@ -1744,7 +2357,7 @@ def _auto_at(p, t, box):
         sy = 1 if gx > 0.05 else -1 if gx < -0.05 else 0
         sx = (-1 if gy > 0.05 else 1 if gy < -0.05 else 0) if sy else (-1 if gy > 0 else 1)
         cx, cy = x + sx * (box[2][0] - box[1][0]) / 2, y + sy * (box[4][1] - box[3][1]) / 2
-        if math.hypot(box[0][0] - cx, box[0][1] - cy) < 2:
+        if math.hypot(box[0][0] - cx, box[0][1] - cy) < near:
             return side
     return 0
 
@@ -1755,8 +2368,12 @@ def _reversed(e):
         e["arrow"] = {"->": "<-", "<-": "->", "<->": "<->"}[e["arrow"]]
     tips = e.pop("starttip", None), e.pop("endtip", None)
     e.update((f, kind) for f, kind in zip(("endtip", "starttip"), tips) if kind)
+    gaps = e.pop("gapstart", None), e.pop("gapend", None)
+    e.update((f, gap) for f, gap in zip(("gapend", "gapstart"), gaps) if gap)
     if "bend" in e:
         e["bend"] = -e["bend"]
+    if "out" in e:
+        e["out"], e["in"] = e["in"], e["out"]
     if "route" in e:
         e["route"] = {"-|": "|-", "|-": "-|"}[e["route"]]
     if "pos" in e:

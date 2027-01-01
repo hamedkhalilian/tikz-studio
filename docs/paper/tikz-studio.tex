@@ -18,7 +18,7 @@
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 \title{\color{navy}\textbf{TikZ Studio}\\[4pt]\large Drawing LaTeX figures with the mouse, without losing the code\\[2pt]\normalsize Ideas and technical design}
 \author{Hamed Khalilian}
-\date{December 2026}
+\date{January 2027}
 \begin{document}
 \maketitle
 
@@ -181,6 +181,8 @@ P_1 = P_0 + 0.3915\,d\;R_{\alpha}u,\qquad P_2 = P_3 - 0.3915\,d\;R_{-\alpha}u,
 where $R_\alpha$ is the rotation by $\alpha$. The number $0.3915$ is TikZ's own. It is close to
 $\tfrac43(\sqrt2-1)/\sqrt2\approx0.3905$, the value for which a bend of $45^\circ$ looks like a quarter of a circle.
 
+With \code{to[out=}$\alpha$\code{, in=}$\beta$\code{, looseness=}$\ell$\code{]} the two angles are directions on the paper, and $0.3915\,d$ becomes $0.3915\,\ell\,d$.
+
 When you pull the dot in the middle of an arrow, the program searches the bend angle whose curve passes closest to the mouse. It stores
 only that angle, not the curve.
 
@@ -321,6 +323,20 @@ by eye, and none was wrong.
 
 Two things limit it. The import was improved on these same figures, so new ones may do somewhat worse. And only 196 of the 980 figures fit the present scene format at all.
 
+\paragraph{Figures from recent papers.} On 1 January 2027 the import was tried on 334 figures from 94 recent arXiv papers, on which it had been improved, and on 38 figures from 12 papers on algebraic geometry, which were measured with the old version first and were not used for the improvements:
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrr@{}}\toprule
+ & matched & arrowheads & approx. & partly & no scene\\\midrule
+334 figures, 29 December & 52 & 8 & 119 & 109 & 46\\
+334 figures, 1 January & 135 & 47 & 111 & 24 & 17\\\midrule
+38 new figures, version of 29 December & 6 & 8 & 6 & 17 & 1\\
+38 new figures, version of 1 January & 8 & 16 & 9 & 5 & 0\\\bottomrule
+\end{tabular}
+\end{center}
+
+``Arrowheads'' means that nothing else differs. The matched figures were compared by eye, at small size; none looked different. The second sample is the fairer one, but it is small.
+
 The picture comparison alone was also tested on 16 random crowded pictures on which nothing had been tuned. It found 538 of 548 errors that had been put in. In the
 other direction it is strict: of 48 correct but rounded pictures it accepted only 30. An error therefore tends to be a false alarm, not a false promise.
 
@@ -367,27 +383,28 @@ and encoding.
 \begin{table}[h]\centering\small
 \begin{tabularx}{\textwidth}{@{}lYr@{}}\toprule
 Part & Task & Lines\\\midrule
-\code{model.py} & what a valid scene is & 334\\
-\code{serialize.py}, \code{parse.py} & $E$ and $D$ & 279\\
+\code{model.py} & what a valid scene is & 609\\
+\code{serialize.py}, \code{parse.py} & $E$ and $D$ & 545\\
 \code{render.py} & \TeX{} to pixels, in the sandbox & 586\\
 \code{oracle.py} & comparing two pictures & 958\\
-\code{importer.py}, \code{llm.py} & measuring, optional model, decision & 1{,}381\\
-\code{labels.py} & labels set by \TeX & 95\\
+\code{importer.py}, \code{llm.py} & measuring, optional model, decision & 2{,}570\\
+\code{labels.py} & labels set by \TeX & 96\\
 \code{figurefile.py} & safe saving & 174\\
 \code{server.py} & local web server & 418\\
-\code{studio.html} & the editor & 2{,}701\\\bottomrule
+\code{studio.html} & the editor & 3{,}917\\\bottomrule
 \end{tabularx}
 \caption{The parts of TikZ Studio. At run time it needs only Python's standard library, a \TeX{} installation and \code{pdftoppm}.}
 \end{table}
 
-The interfaces between the parts were written down before the parts were built, so each part can be tested alone. At the time of writing, 163 automatic tests run (one is skipped on the test machine because a requirement is missing), and
-33 checks run in a real browser: drawing, saving, a conflict with another program, reloading with unsaved work, and importing.
+The interfaces between the parts were written down before the parts were built, so each part can be tested alone. At the time of writing, 188 automatic tests run (one is skipped on the test machine because a requirement is missing), and
+34 checks run in a real browser: drawing, saving, a conflict with another program, reloading with unsaved work, and importing.
 
 \section{Limits and next steps}
 
 \begin{itemize}
 \item \textbf{Shapes.} Rectangle, circle, ellipse, diamond, and free areas given by the places on their outline.
-\item \textbf{Curves.} A curve runs smoothly through given places. Curves with a chosen direction at each end (\code{out=}, \code{in=}, control points), arcs, rotated texts and transparency cannot be expressed. The table above was measured on 24 December 2026, before points, curves, areas, loops and right angles existed.
+\item \textbf{Curves.} A curve runs smoothly through given places, or has control points of its own. Patterns, shadings, clipping and other node shapes cannot be expressed. Table~\ref{tab:results} was measured on 24 December 2026, before points, curves, areas, loops and right angles existed.
+\item \textbf{An import looks right first, and behaves right second.} A line that does not run from centre to centre becomes a curve of its own, which does not follow its shapes. The message after the import says so.
 \item \textbf{``Matched'' is strong evidence, not a proof.} Differences of a few pixels can escape.
 \item \textbf{One picture per file.}
 \item \textbf{Tested systematically on Linux only}, with Chrome. Windows works through WSL (Linux inside Windows) but has not been tested systematically.

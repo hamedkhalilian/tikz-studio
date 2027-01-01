@@ -6,12 +6,12 @@ parse.py invert it exactly.
 """
 from __future__ import annotations
 
-from .model import BEGIN, END, HEADER, NAMED, TIPS, color_name, mm_to_cm, percent, pt_text, signed, validate
+from .model import BEGIN, END, HEADER, NAMED, PLACES, TIPS, color_name, mm_to_cm, percent, pt_text, signed, validate
 
 PREAMBLE = (
     "\\documentclass[tikz,border=4pt]{standalone}\n"
     "\\usetikzlibrary{arrows.meta,shapes.geometric}\n"
-    "\\usepackage{amsmath,amssymb}\n"
+    "\\usepackage{amsmath,amssymb,bm,mathrsfs}\n"
 )
 
 
@@ -164,11 +164,11 @@ def _edge(e, points=frozenset()):
     opts += _stroke(e) + _rounded(e)
     if e.get("double"):
         opts.append("double")
+    opts += [f"shorten {sign}={pt_text(e[f])}pt" for f, sign in (("gapstart", "<"), ("gapend", ">")) if f in e]
     if round_ends(e, points):
         opts.append("line cap=round")
     o = f"[{', '.join(opts)}]" if opts else ""
     where = f"pos={percent(e['pos'])}" if "pos" in e else "midway"
-    lab = f" node[{where}, auto] {{{e['label']}}}" if "label" in e else ""
-    if "label2" in e:
-        lab += f" node[{where}, auto, swap] {{{e['label2']}}}"
+    sides = (e["place"], PLACES[e["place"]]) if "place" in e else ("auto", "auto, swap")
+    lab = "".join(f" node[{where}, {side}] {{{e[f]}}}" for f, side in zip(("label", "label2"), sides) if f in e)
     return f"\\draw{o} ({e['from']}) {way(e)}{lab} ({e['to']});"

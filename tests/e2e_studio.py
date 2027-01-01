@@ -972,6 +972,19 @@ def check_free_ways_and_turns(s):
     ok(not {"out", "in", "loose"} & set(edge()), "a right angle has no directions")
     put("Corners", "3")
     ok("rounded corners=3pt" in s.code(), "but corners")
+    p.get_by_label("Label", exact=True).fill("x")
+    p.get_by_label("Label side").select_option("above")
+    ok("node[midway, above] {x}" in s.code(), "a text above, whatever the line does")
+    p.get_by_role("button", name="Label on other side").click()
+    eq(edge()["place"], "below", "over to the other side")
+    p.get_by_label("Label", exact=True).fill("")
+    ok("place" not in edge(), "gone with its text")
+    put("End gap", "2,5")
+    p.get_by_role("button", name="Reverse").click()
+    eq((edge()["gapend"], "shorten >=2.5pt" in s.code()), (2.5, True), "a gap at the end")
+    put("End gap", "")
+    ok("gapend" not in edge(), "closed again")
+    p.get_by_role("button", name="Reverse").click()
     put("Opacity", "40")
     eq((edge()["rounded"], edge()["opacity"]), (3, 40), "stored")
     p.get_by_label("Label", exact=True).fill("x")
@@ -1145,6 +1158,10 @@ def geometry_scenes():
     spokes = [{"from": f"r{a}", "to": f"r{b}", "arrow": "->", "bend": v, "label": "retry"} for a, b, v in [(0, 1, 15), (1, 2, -25), (2, 3, 50), (3, 4, -75), (4, 5, 10), (5, 0, -40), (0, 3, 20)]]
     gems = [n("a", 0, 0, "diamond", label="Good?"), n("b", 60, 25, "diamond", aspect=20, label="More data?", width="ultra thick"),
             n("c", 70, -30, "diamond", aspect=7, minw=40, minh=20, label="$x$"), n("d", 0, -45, label="Stop")]
+    fixed = [{"from": a, "to": b, "label": "wide text", "place": where, "pos": t, **more} for a, b, where, t, more in (("a", "b", "above", 50, {"label2": "low"}), ("b", "c", "left", 30, {"label2": "x", "width": "ultra thick"}), ("c", "d", "below", 70, {"bend": 30}), ("d", "a", "right", 50, {}), ("d", "d", "left", 50, {"loop": "left"}))]
+    for e in fixed:
+        if e["pos"] == 50:
+            del e["pos"]
     places = [{"from": a, "to": b, "arrow": w, "label": "yes", "pos": t, **({"bend": v} if v else {})} for a, b, w, v, t in
               [("a", "b", "->", 0, 25), ("b", "c", "<-", 0, 80), ("c", "a", "<->", 30, 15), ("d", "a", "->", -70, 35), ("d", "c", "->", 90, 90), ("b", "d", "->", 20, 5), ("a", "d", "->", 0, 95)]]
     free = {"version": 1, "nodes": [{"id": f"p{k}", "shape": "point", "x": x, "y": y} for k, (x, y) in enumerate([(0, 0), (60, 0), (30, 40), (90, 45)])] + [n("a", 90, 0, label="A")],
@@ -1166,8 +1183,8 @@ def geometry_scenes():
                                       n("d", 20, -45, "circle", label="$A$", scale=2, width="very thick"), n("e", 75, -40, label="small", scale=0.5, rotate=90, minw=30, minh=10, pad=8), n("f", 120, -45, minw=20, minh=10, rounded=9.5, fill="#E6C891", opacity=40),
                                       n("g", -30, 50, minw=30, minh=12, rounded=True, scale=1.5, double=True, width="thick"), n("h", 68, 60, "circle", label="$q_f$", double=True), {"id": "t", "shape": "rectangle", "x": 100, "y": 50, "rotate": -60, "scale": 1.4, "label": "only text"}],
               "edges": [{"from": a, "to": b, "arrow": "->", "label": "yes"} for a, b in ("ab", "bc", "de", "ef", "gh", "ca")] + [{"from": a, "to": b, "arrow": "<->", "bend": v, "width": "thick"} for a, b, v in (("a", "d", 30), ("b", "e", -40), ("c", "f", 20), ("e", "c", 60), ("h", "b", 15))]
-                       + [{"from": "a", "to": "g", "route": "-|", "rounded": True}, {"from": "b", "to": "h", "route": "|-", "rounded": 9, "arrow": "->"}, {"from": "a", "to": "e", "arrow": "->", "route": "|-", "rounded": 6.5, "width": "thick"},
-                          {"from": "a", "to": "b", "out": 90, "in": 180, "arrow": "->"}, {"from": "c", "to": "b", "out": 90, "in": 0, "loose": 2, "opacity": 50}, {"from": "d", "to": "e", "out": -60, "in": -120.5, "loose": 0.6, "arrow": "<->", "width": "thick"},
+                       + [{"from": "a", "to": "g", "route": "-|", "rounded": True}, {"from": "b", "to": "h", "route": "|-", "rounded": 9, "arrow": "->"}, {"from": "a", "to": "e", "arrow": "->", "route": "|-", "rounded": 6.5, "width": "thick", "gapstart": 3, "gapend": 2.5},
+                          {"from": "a", "to": "b", "out": 90, "in": 180, "arrow": "->", "gapstart": 5, "gapend": 4}, {"from": "h", "to": "a", "gapstart": 8.5}, {"from": "c", "to": "b", "out": 90, "in": 0, "loose": 2, "opacity": 50}, {"from": "d", "to": "e", "out": -60, "in": -120.5, "loose": 0.6, "arrow": "<->", "width": "thick"},
                           {"from": "f", "to": "f", "out": 30, "in": -30, "loose": 4, "arrow": "->"}, {"from": "a", "to": "a", "out": 150, "in": 100, "arrow": "->"}, {"from": "h", "to": "h", "loop": "above", "loose": 5, "arrow": "->"},
                           {"from": "g", "to": "h", "bend": 40, "loose": 2.5, "arrow": "->", "label": "far", "pos": 30}, {"from": "c", "to": "c", "loop": "right", "arrow": "->"}]}
     paths = {"version": 1, "nodes": [n("a", 0, 0, label="A")], "edges": [], "curves": [
@@ -1176,7 +1193,7 @@ def geometry_scenes():
         {"points": [[10, -30], [40, -10], [70, -30]], "handles": [[10, -20, 30, -10], None, [50, -45, 20, -40]], "closed": True, "draw": "#000000", "fill": "#E8EDF4", "opacity": 30},
         {"points": [[10, -60], [40, -40], [70, -60]], "closed": True, "tension": 0, "rounded": True, "draw": "#000000"}, {"points": [[80, -60], [80, -30], [110, -30], [120, -50]], "tension": 0, "rounded": 12.5, "draw": "#000000", "arrow": "->", "opacity": 60},
         {"points": [[80, 0], [110, 0], [110, 20], [80, 20]], "closed": True, "tension": 0, "rounded": 8, "fill": "#C0C0C0"}]}
-    return [turned, paths, corners, loops, FIXTURE, free, blob, {"version": 1, "nodes": gems, "edges": places}, {"version": 1, "nodes": shapes, "edges": straight}, {"version": 1, "nodes": shapes, "edges": fan},
+    return [turned, paths, corners, loops, FIXTURE, free, blob, {"version": 1, "nodes": gems, "edges": places}, {"version": 1, "nodes": gems, "edges": fixed}, {"version": 1, "nodes": shapes, "edges": straight}, {"version": 1, "nodes": shapes, "edges": fan},
             {"version": 1, "nodes": ring, "edges": spokes},
             {"version": 1, "nodes": [n("p", -30, 0, "circle"), n("q", 30, 1, fill="#C0C0C0", minw=1), n("s", 0, 31, label="$C+N$")],
              "edges": [{"from": "p", "to": "q", "bend": -30}, {"from": "p", "to": "s", "arrow": "->", "label": "up"}, {"from": "q", "to": "s", "arrow": "<-", "bend": 60}]}]

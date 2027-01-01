@@ -80,11 +80,11 @@ class JsCore(unittest.TestCase):
         text = to_tikz(fixture())
         whole = wrap_document(text)
         self.assertEqual(js([("wrap", text)]), [{"ok": whole}])
-        older = whole.replace("\\usepackage{amsmath,amssymb}\n", "")
-        self.assertNotEqual(older, whole)
-        for text in (whole, older):
+        older, old = whole.replace("\\usepackage{amsmath,amssymb,bm,mathrsfs}\n", ""), whole.replace(",bm,mathrsfs", "")
+        self.assertEqual(len({older, old, whole}), 3)
+        for text in (whole, old, older):
             self.assertEqual(from_tikz(text), fixture())
-        self.assertAgree([whole, older, whole.replace("amssymb", "xcolor")])
+        self.assertAgree([whole, old, older, whole.replace("amssymb", "xcolor")])
 
     def test_every_bad_case_is_rejected(self):
         cases = []
@@ -122,7 +122,7 @@ class JsCore(unittest.TestCase):
         rng, scenes = random.Random(7), [None, [], {}, 3, "x", {"version": 1}, {"version": 1, "nodes": {}, "edges": []}]
         values = [None, True, False, 0, -1, 1.5, 0.65, 0.4, 0.655, 1e300, 501, "-|", "above", "", "a", "a\n", "A", "#FFFFFF", "#FFFFFF\n", "thick", "->", "<->", "dotted", "bar", "hookleft", [[0, 0], [1, 1], [2, 0]], [[0, 0]], [[0, 0, 0], [1, 1]], [[0.5, 0], [1, 1], [2, 2]], [[0.505, 0], [1, 1], [2, 2]],
                   [], {}, "x" * 120, "x" * 121, r"\Huge " + "x" * 120, r"\parbox{30mm}{" + "x" * 380 + "}", "x" * 401, "\U0001d6fc" * 400, "\U0001d6fc" * 401, "a\u2028b", "\\", "{", "}{", "٣", "constructor"]
-        keys = ["id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill", "textcolor", "width", "rounded", "aspect", "pos", "dash", "double", "starttip", "endtip", "label", "label2", "points", "closed", "tension", "handles", "opacity", "rotate", "scale", "out", "in", "loose",
+        keys = ["id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill", "textcolor", "width", "rounded", "aspect", "pos", "dash", "double", "starttip", "endtip", "label", "label2", "points", "closed", "tension", "handles", "opacity", "rotate", "scale", "out", "in", "loose", "gapstart", "gapend", "place",
                 "from", "to", "arrow", "bend", "route", "loop", "color", "dashed", "__proto__", "constructor", "toString"]
         values += [180, -180, 180.5, 30, [None], [None, None], [[1, 2, 3, 4], None], [[1, 2, 3, 4]], [[1, 2, 3], None], [[1, 2, 3, 501], [0, 0, 0, 0.005]], 4, 8, 20, 60.5, 99, 100]
         for _ in range(3000):
@@ -167,14 +167,14 @@ class JsCore(unittest.TestCase):
                                r"\draw[double] plot[smooth, tension=0.7] coordinates {(0,0) (1,1)};", r"\draw plot coordinates {(0,0) (1,1)};", r"\draw (0,0) -- (1,1);", r"\draw (0,0) -- (1,1) -- cycle;", r"\fill[fill=black] (0,0) -- (1,1) -- (2,0) -- cycle;", r"\draw[->] (0,0) -- (1,1) -- (2,0);", r"\draw (0,0);", r"\draw (0,0) -- cycle;", r"\draw (0,0)-- (1,1);", r"\draw (0,0) -- (1,1) --cycle;", r"\draw plot[smooth cycle, tension=0] coordinates {(0,0) (1,1) (2,0)};", r"\draw plot[smooth, tension=0.7] coordinates {(0,0) (1,1.55)};")]
         t += [body(r"\node (a) at (0,0) {};", r"\draw plot[smooth, tension=0.7] coordinates {(0,0) (1,1)};")]
         t += [tikz_edge(x) for x in ["-- node[midway, auto] {l} node[midway, auto, swap] {m} (b);", "-- node[midway, auto, swap] {m} (b);", "-- node[midway, auto] {l} node[pos=0.3, auto, swap] {m} (b);",
-                                     "-- node[pos=0.3, auto] {l} node[pos=0.3, auto, swap] {m} (b);", "-- node[midway, auto] {l} node[midway, auto, swap] {} (b);"]]
+                                     "-- node[pos=0.3, auto] {l} node[pos=0.3, auto, swap] {m} (b);", "-- node[midway, auto] {l} node[midway, auto, swap] {} (b);", "-- node[midway, above] {l} (b);", "-- node[pos=0.3, left] {l} node[pos=0.3, right] {m} (b);", "-- node[pos=0.3, left] {l} node[pos=0.3, above] {m} (b);", "-- node[midway, left] {l} node[midway, auto, swap] {m} (b);", "-- node[midway, auto] {l} node[midway, below] {m} (b);", "-- node[midway, above left] {l} (b);", "to[loop above] node[midway, above] {l} (a);"]]
         t += [tikz_node(o) for o in ["[rotate=30]", "[rotate=-30]", "[rotate=-0]", "[rotate=0]", "[rotate=-180]", "[rotate=180]", "[rotate=--3]", "[rotate=]", "[rotate=030]", "[rotate=1.50]", "[scale=2]", "[scale=1]", "[scale=-1]", "[scale=0.5]", "[scale=.5]", "[scale=2, rotate=3]", "[rotate=3, scale=2]",
                                      "[draw, double]", "[double]", "[draw, double, dashed]", "[draw, rounded corners]", "[draw, rounded corners=4pt]", "[draw, rounded corners=3pt]", "[draw, rounded corners=3]", "[draw, rounded corners=3mm]", "[draw, rounded corners=]",
                                      "[fill=black, fill opacity=0.3, text opacity=1]", "[fill=black, fill opacity=0.3]", "[text opacity=1]", "[fill opacity=0.3, text opacity=1]", "[fill=black, fill opacity=0.30, text opacity=1]", "[fill=black, fill opacity=1, text opacity=1]", "[fill=black, fill opacity=.3, text opacity=1]", "[fill=black, text opacity=1, fill opacity=0.3]", "[fill=black, opacity=0.3]"]]
         t += [tikz_edge("to[" + x + "] (" + end + ");") for end in "ab" for x in
               ["out=30, in=150", "out=30,in=150", "in=150, out=30", "out=30", "in=30", "out=-180, in=0", "out=180, in=-0", "out=181, in=0", "out=030, in=0", "out=1.5, in=-1.5", "out=a, in=b", "loop, out=30, in=150", "out=30, in=150, loop", "out=30, in=150, loop, looseness=3", "out=30, in=150, looseness=3, loop", "loop, out=30", "loop", "", "out=30, in=150, looseness=2", "out=30, in=150, looseness=1", "out=30, in=150, looseness=1.0", "out=30, in=150, looseness=8", "loop, out=30, in=150, looseness=8", "loop, out=30, in=150, looseness=1", "loop above, looseness=5", "loop above, looseness=8", "looseness=5, loop above", "loop above, loop below", "loop constructor",
                "bend left", "bend left=30, looseness=2", "bend left=30, looseness=0", "bend left=30, looseness=21", "bend left=30, bend left=30", "bend left=30, out=3, in=4", "bend left=30,", "bend left=30, looseness=.5", "loop above=3"]]
-        t += [tikz_edge(x, o) for o in ("[rounded corners]", "[rounded corners=3pt]", "[opacity=0.3]", "[opacity=0.30]", "[opacity=1]", "[fill opacity=0.3]") for x in ("-- (b);", "-| (b);", "-- node[midway, auto] {l} (b);")]
+        t += [tikz_edge(x, o) for o in ("[rounded corners]", "[rounded corners=3pt]", "[opacity=0.3]", "[opacity=0.30]", "[opacity=1]", "[fill opacity=0.3]", "[shorten <=2pt]", "[shorten >=1.5pt]", "[shorten >=2pt, shorten <=1pt]", "[shorten >=0pt]", "[shorten >=2]", "[shorten =2pt]", "[shorten >=70pt]") for x in ("-- (b);", "-| (b);", "-- node[midway, auto] {l} (b);")]
         t += [body("\\" + x + ";") for x in
               ["draw (0,0) .. controls (1,1) and (2,2) .. (3,0)", "draw (0,0) .. controls (1,1) .. (3,0)", "draw (0,0) -- (1,1) .. controls (1,1) and (2,2) .. (3,0) -- cycle", "draw (0,0) .. controls (1,1) and (2,2) .. cycle", "draw (0,0) -- (3,3) .. controls (1,1) and (2,2) .. cycle", "draw (0,0) -- (1,0) -- (3,3) .. controls (1,1) and (2,2) .. cycle",
                "draw (0,0) -- cycle -- (1,1) -- (2,2)", "fill[fill=black] (0,0) .. controls (1,1) and (2,2) .. (3,0) -- cycle", "draw (0,0) ..controls (1,1) and (2,2).. (3,0)", "draw (0,0) .. controls (1,1) and (2,2.001) .. (3,0)", "draw (0,0) .. controls (1,1) and (2,55) .. (3,0)", "draw[->] (0,0) .. controls (1,1) and (2,2) .. (3,0) -- (4,0)",

@@ -19,6 +19,7 @@
     "color": {"type": "string", "pattern": "^#[0-9A-F]{6}$"},
     "angle": {"type": "number", "exclusiveMinimum": -180, "maximum": 180},
     "rounded": {"description": "true = TikZ's 4pt, or another radius in pt", "anyOf": [{"const": true}, {"type": "number", "minimum": 0.1, "maximum": 60, "not": {"const": 4}}]},
+    "gap": {"description": "pt that the line stops short of its end", "type": "number", "minimum": 0.1, "maximum": 60},
     "opacity": {"description": "percent; omitted = not transparent", "type": "integer", "minimum": 1, "maximum": 99},
     "nonBlack": {"allOf": [{"$ref": "#/definitions/color"}, {"not": {"const": "#000000"}}]},
     "width": {"description": "a name, or pt where no name fits; omitted = thin", "anyOf": [{"enum": ["ultra thin", "very thin", "semithick", "thick", "very thick", "ultra thick"]}, {"type": "number", "minimum": 0.05, "maximum": 20, "not": {"enum": [0.1, 0.2, 0.4, 0.6, 0.8, 1.2, 1.6]}}]},
@@ -108,6 +109,8 @@
         "in": {"$ref": "#/definitions/angle"},
         "loose": {"description": "how far a curve swings out; omitted = 1, on a loop 8", "type": "number", "minimum": 0.1, "maximum": 10},
         "rounded": {"$ref": "#/definitions/rounded"},
+        "gapstart": {"$ref": "#/definitions/gap"},
+        "gapend": {"$ref": "#/definitions/gap"},
         "opacity": {"$ref": "#/definitions/opacity"},
         "route": {"description": "a right angle: first across, or first up or down; omitted = straight", "enum": ["-|", "|-"]},
         "loop": {"description": "the side of a line from a node to itself", "enum": ["above", "right", "below", "left"]},
@@ -120,6 +123,7 @@
         "endtip": {"$ref": "#/definitions/tip"},
         "label": {"$ref": "#/definitions/label"},
         "label2": {"$ref": "#/definitions/label"},
+        "place": {"description": "on which side of its point the label sits, the second one opposite; omitted = beside the line", "enum": ["above", "below", "left", "right"]},
         "pos": {"description": "where the label sits, in percent of the way; omitted = 50, the middle", "type": "integer", "minimum": 5, "maximum": 95, "not": {"const": 50}}
       },
       "allOf": [
@@ -132,6 +136,7 @@
         {"if": {"required": ["in"]}, "then": {"required": ["out"]}},
         {"if": {"required": ["route"]}, "then": {"not": {"required": ["bend"]}}},
         {"if": {"required": ["pos"]}, "then": {"required": ["label"]}},
+        {"if": {"required": ["place"]}, "then": {"required": ["label"]}},
         {"if": {"required": ["dash"]}, "then": {"not": {"required": ["dashed"]}}},
         {"if": {"required": ["double"]}, "then": {"allOf": [{"not": {"required": ["dashed"]}}, {"not": {"required": ["dash"]}}, {"not": {"required": ["starttip"]}}, {"not": {"required": ["endtip"]}}]}},
         {"if": {"required": ["starttip"]}, "then": {"required": ["arrow"], "properties": {"arrow": {"enum": ["<-", "<->"]}}}},

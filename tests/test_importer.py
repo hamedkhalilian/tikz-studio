@@ -283,16 +283,72 @@ class LooseTexts(unittest.TestCase):
                 self.assertEqual((res.status, (len(res.scene["nodes"]), len(res.scene["edges"]))), ("matched", size))
 
     def test_the_rest_of_a_path_is_not_forgotten(self):
-        """Its lines can be expressed, another part of it cannot."""
-        for src in (r"\draw (0,0) -- (2,0) .. controls (2.1,0.1) .. (2.2,0);", r"\draw[rounded corners] (0,0) -- (2,0) -- (2,1);",
-                    r"\filldraw[fill=gray!5] (0,0) .. controls (1,1) .. (2,0) -- cycle;",
-                    r"\draw (0,0) -- (1,0) -- (1,1) -- cycle (3,0) -- (4,0) -- (4,1) -- cycle;", r"\draw (0,0) -- (2,0) arc (0:90:1);"):
+        """Not only its lines from place to place."""
+        for src, want in ((r"\draw (0,0) -- (2,0) .. controls (2.1,1) and (1,1) .. (1,2);", [{"points": [[0, 0], [20, 0], [10, 20]], "handles": [None, [21, 10, 10, 10]], "draw": "#000000"}]),
+                          (r"\draw[rounded corners=6pt] (0,0) -- (2,0) -- (2,1);", [{"points": [[0, 0], [20, 0], [20, 10]], "tension": 0, "rounded": 6, "draw": "#000000"}]),
+                          (r"\filldraw[fill=gray!50] (0,0) .. controls (1,1) and (2,1) .. (2,0) -- cycle;", [{"points": [[0, 0], None, [20, 0]], "closed": True, "fill": "#BFBFBF"}]),
+                          (r"\draw (0,0) -- (1,0) -- (1,1) -- cycle (3,0) -- (4,0) -- (4,1) -- cycle;", [{"points": [[x, y] for x, y in q], "closed": True, "tension": 0, "draw": "#000000"} for q in (((0, 0), (10, 0), (10, 10)), ((30, 0), (40, 0), (40, 10)))]),
+                          (r"\draw[->] (0,0) -- (2,0) arc (0:90:1);", [{"points": [[0, 0], [20, 0], [10, 10]], "handles": [None, [20, 5.52, 15.52, 10]], "arrow": "->"}])):
             with self.subTest(src):
-                res = import_tikz(f"\\begin{{tikzpicture}}{src}\\end{{tikzpicture}}", None)
-                self.assertNotEqual(res.status, "matched")
+                got = self.scene_of(r"\tikzset{>=Stealth}" + src, r"\usetikzlibrary{arrows.meta}")["curves"]
+                self.assertEqual(len(got), len(want))
+                for c, w in zip(got, want):
+                    points = w.pop("points")
+                    self.assertEqual([p for p, q in zip(c["points"], points) if q], [q for q in points if q])
+                    self.assertEqual({k: c.get(k) for k in w}, w)
 
-    def scene_of(self, src):
-        res = import_tikz(f"\\begin{{tikzpicture}}{src}\\end{{tikzpicture}}", None)
+    def test_curves_from_node_to_node(self):
+        ab = r"\node[draw] (a) at (0,0) {A};\node[draw] (b) at (4,2) {B};"
+        for src, want in ((r"\draw (a) to[out=90,in=180] (b);", {"out": 90, "in": 180}), (r"\draw (a) to[out=-30,in=-120,looseness=1.5] (b);", {"out": -30, "in": -120, "loose": 1.5}),
+                          (r"\draw (a.north) to[out=90,in=180] (b.west);", {"out": 90, "in": 180}), (r"\draw (a) to[bend right=20,looseness=2] (b);", {"bend": -20, "loose": 2}),
+                          (r"\draw (a) to[loop above,looseness=5] (a);", {"to": "a", "loop": "above", "loose": 5}), (r"\draw (a) to[out=200,in=160,loop] (a);", {"to": "a", "out": -160, "in": 160}),
+                          (r"\draw[rounded corners=3pt] (a) |- (b);", {"route": "|-", "rounded": 3}), (r"\draw[shorten <=2pt,shorten >=5pt] (a) -- (b);", {"gapstart": 2, "gapend": 5})):
+            with self.subTest(src):
+                self.assertEqual(self.scene_of(ab + src)["edges"], [{"from": "a", "to": "b", **want}])
+        res = import_tikz(f"\\begin{{tikzpicture}}{ab}\\draw (a) to[out=90,in=180,distance=2cm] (b);\\end{{tikzpicture}}", None)
+        self.assertEqual((res.status, res.scene["edges"], len(res.scene["curves"])), ("matched", [], 1))        # not as long as ours: just as drawn
+        self.assertIn("The line from a to b does not follow its nodes", res.remark)
+
+    def test_nodes_turned_scaled_and_framed(self):
+        for options, want in (("rotate=30", {"rotate": 30}), ("scale=.8", {"scale": 0.8}), ("rotate=-90,scale=1.5", {"rotate": -90, "scale": 1.5}), ("double", {"double": True}),
+                              ("rounded corners=2pt", {"rounded": 2}), ("fill=red,fill opacity=.3,text opacity=1", {"opacity": 30})):
+            with self.subTest(options):
+                n = self.scene_of(rf"\node[draw,{options}] {{Some text}};")["nodes"][0]
+                self.assertEqual({k: n.get(k) for k in want}, want)
+        n = self.scene_of(r"\begin{scope}[scale=.5,transform shape]\node[draw,minimum size=2cm] {};\end{scope}")["nodes"][0]
+        self.assertEqual((n["minw"], "scale" in n), (10, False))          # nothing in it to scale: another size
+
+    def test_a_text_along_a_slope(self):
+        s = self.scene_of(r"\node[draw] (a) at (0,0) {A};\node[draw] (b) at (3,3) {B};\draw (a) -- node[above,sloped] {slope} (b);")
+        self.assertEqual([n.get("rotate") for n in s["nodes"]], [None, None, 45])
+
+    def test_decorated_lines(self):
+        s = self.scene_of(r"\draw[decorate,decoration=brace] (0,0) -- (3,0);", r"\usetikzlibrary{decorations.pathreplacing}")
+        self.assertEqual((s["nodes"], s["edges"], len(s["curves"])), ([], [], 1))
+        s = self.scene_of(r"\draw[postaction={decorate},decoration={markings,mark=at position .5 with {\arrow{Stealth}}}] (0,0) -- (3,0);", r"\usetikzlibrary{arrows.meta,decorations.markings}")
+        self.assertEqual((len(s["edges"]), s["curves"][0]["arrow"]), (1, "->"))
+
+    def test_long_plots(self):
+        s = self.scene_of(r"\draw[domain=0:8,samples=300] plot (\x,{sin(\x r)});\draw[domain=0:8,samples=200,smooth] plot (\x,{2+cos(\x r)});")
+        self.assertTrue(all(len(c["points"]) <= 60 for c in s["curves"]))
+
+    def test_who_lies_over_whom(self):
+        s = self.scene_of(r"\draw (0,0) -- (4,0);\fill[red] (1,-.5) rectangle (2,.5);")
+        self.assertEqual((s["edges"], [c.get("fill") for c in s["curves"]], [n["shape"] for n in s["nodes"]]), ([], [None], ["rectangle"]))
+        s = self.scene_of(r"\fill[red] (1,-.5) rectangle (2,.5);\draw (0,0) .. controls (1,1) and (2,-1) .. (4,0);")
+        self.assertEqual((s["nodes"], [c.get("fill") for c in s["curves"]]), ([], ["#FF0000", None]))
+        s = self.scene_of(r"\draw (0,0) -- (2,2);\draw[preaction={draw,white,line width=5pt}] (0,2) -- (2,0);")
+        self.assertEqual([c["draw"] for c in s["curves"]], ["#000000", "#FFFFFF"])      # a crossing
+
+    def test_the_authors_words(self):
+        """Macros with an optional argument, new names for old commands, colours, two more packages."""
+        s = self.scene_of(r"\node {$\M$ and $\M[k]$};\node at (0,1) {\small \hot{red} $\bm{x}\in\mathscr{V}$};",
+                          r"\usepackage{bm,mathrsfs}\definecolor{mine}{HTML}{AA3311}\newcommand{\M}[1][n]{M_{\mathsf{#1}}}\newcommand{\hot}[1]{\textcolor{mine}{#1}}\renewcommand{\small}{\footnotesize}")
+        self.assertEqual(s["nodes"][0]["label"], r"$M_{\mathsf{n}}$ and $M_{\mathsf{k}}$")
+        self.assertEqual(s["nodes"][1]["label"], r"\small\textcolor[HTML]{AA3311}{red} $\bm{x}\in\mathscr{V}$")
+
+    def scene_of(self, src, before=""):
+        res = import_tikz(f"{before}\\begin{{tikzpicture}}{src}\\end{{tikzpicture}}", None)
         self.assertEqual(res.status, "matched", res.message)
         return res.scene
 
@@ -342,7 +398,7 @@ class LooseTexts(unittest.TestCase):
         s = self.scene_of(ab + r"\draw[-Stealth] (a) -| node[pos=.25,above] {x} (b);\draw (b) |- (a);")
         self.assertEqual(s["edges"], [{"from": "a", "to": "b", "arrow": "->", "route": "-|", "label": "x", "pos": 25}, {"from": "b", "to": "a", "route": "|-"}])
         s = self.scene_of(ab + r"\path[>=Stealth] (a) edge[loop above] node {x} (a) (b) edge[->,out=-15,in=15,loop] (b);")
-        self.assertEqual(s["edges"], [{"from": "a", "to": "a", "loop": "above", "arrow": "->", "label": "x"}, {"from": "b", "to": "b", "loop": "right", "arrow": "<-"}])
+        self.assertEqual(s["edges"], [{"from": "a", "to": "a", "loop": "above", "arrow": "->", "gapend": 1, "label": "x"}, {"from": "b", "to": "b", "loop": "right", "arrow": "<-", "gapstart": 1}])
 
     def test_blackboard_letters(self):
         self.assertEqual(self.scene_of(r"\node {$\mathbb{R}\to\mathfrak{g}$};")["nodes"][0]["label"], r"$\mathbb{R}\to\mathfrak{g}$")
@@ -387,18 +443,14 @@ class NothingLostIsMatched(unittest.TestCase):
     the user must hear of it, with and without the notes of the probe."""
     # name: (source, does the oracle see it without the notes?)
     LOST = {
-        "pale curve": (AB + EDGE + r"\draw[gray!50] (1,1) .. controls (1.4,1.8) .. (2.4,1.4);", True),
+        "pattern": (r"\usetikzlibrary{patterns}" + AB + EDGE + r"\fill[pattern=north east lines] (1,1) rectangle (2,2);", True),
         "loosely dotted edge": (AB + r"\draw[->,loosely dotted] (a) -- (b);", True),
         "loose dash dot": (AB + r"\draw[->,loosely dashdotted] (a) -- (b);", False),
-        "edge opacity": (AB + r"\draw[->,opacity=.4] (a) -- (b);", True),
-        "scope opacity": (AB + r"\begin{scope}[opacity=.3]\draw[->] (a) -- (b);\end{scope}", True),
         "node opacity": (AB.replace("draw", "draw,opacity=.4", 1) + EDGE, True),
         "text opacity": (AB.replace("draw", "draw,text opacity=.4", 1) + EDGE, True),
-        "corner radius": (AB.replace("draw", "draw,minimum size=1cm,rounded corners=8pt", 1) + EDGE, False),
-        "sloped letter": (AB + r"\draw[->] (a) -- node[above,sloped] {x} (b);", False),
+        "slanted text": (AB + EDGE + r"\node[xslant=.5] (t) at (2,2) {x};", True),
         "double line, wide": (AB + r"\draw[double,double distance=2pt] (a) -- (b);", True),
         "shading": (AB.replace("draw", "draw,top color=white,bottom color=blue!20", 1) + EDGE, True),
-        "off centre": (AB + r"\draw[->] (a.north) -- (b.north);", True),
     }
     LABELS = {"a": "Start", "b": "Stop", "t": "x", "edge1": "x"}
 
@@ -415,7 +467,7 @@ class NothingLostIsMatched(unittest.TestCase):
                 self.assertIn(res.status, ("approximate", "render-only"))
                 self.assertNotIn("only difference", res.message)
                 if res.status == "approximate":
-                    self.assertRegex(res.message, "cannot|radius|centre to centre")
+                    self.assertRegex(res.message, "cannot")
 
     def test_without_a_draft_the_oracle_must_see_it(self):
         for name, (src, visible) in self.LOST.items():
@@ -437,7 +489,7 @@ class NothingLostIsMatched(unittest.TestCase):
         for name, src, labels in (
                 ("text empty", AB + EDGE + draft, dict(self.LABELS, t="")),
                 ("text wrong", AB + EDGE + draft, dict(self.LABELS, t="Wrong")),
-                ("arrow lost", AB + EDGE + r"\draw[gray!40,->] (1,.7) .. controls (1.2,1) .. (2,1);", self.LABELS)):
+                ("area lost", AB + EDGE + r"\shade[left color=gray!60] (1,.7) rectangle (2,1);", self.LABELS)):
             with self.subTest(name):
                 res = self.run_case(r"\tikzset{>=stealth}" + src, labels)
                 self.assertEqual(res.status, "approximate")
@@ -544,7 +596,7 @@ class TextsFromTeX(unittest.TestCase):
 
     def test_measured_but_visibly_different_is_offered_with_a_warning(self):
         res = import_tikz(r"\begin{tikzpicture}\node[draw] {A};\node[draw] at (3,0) {B};"
-                          r"\draw[very thick] (0,-2) .. controls (1,0) .. (3,-1);\end{tikzpicture}", None)
+                          r"\shade[left color=red] (0,-1) rectangle (1,-.8);\end{tikzpicture}", None)
         self.assertEqual(res.status, "approximate")
         self.assertIn("compare the two pictures", res.message)
 
@@ -653,8 +705,10 @@ class Schema(unittest.TestCase):
             s = gen.scene(random.Random(seed))
             s.pop("curves", None)          # the model is not asked for them
             for n in s["nodes"]:
-                for f in ("pad", "dash", "dashed"):
+                for f in ("pad", "dash", "dashed", "double", "rotate", "scale", "opacity"):
                     n.pop(f, None)         # left out on purpose: only TeX can measure these
+                if "rounded" in n:
+                    n["rounded"] = True
                 for f in ("x", "y", "minw", "minh"):
                     if f in n:
                         n[f] = max(1, round(n[f])) if f[0] == "m" else round(n[f])
@@ -662,7 +716,7 @@ class Schema(unittest.TestCase):
                     n["shape"] = "rectangle"
                     n.pop("aspect", None)
             for e in s["edges"]:
-                for f in ("pos", "dash", "double", "starttip", "endtip", "label2", "route", "loop"):
+                for f in ("pos", "dash", "double", "starttip", "endtip", "label2", "route", "loop", "out", "in", "loose", "rounded", "gapstart", "gapend", "opacity", "place"):
                     e.pop(f, None)
             for o in s["nodes"] + s["edges"]:
                 if isinstance(o.get("width"), (int, float)):
@@ -682,16 +736,17 @@ class Probe(unittest.TestCase):
             r"\foreach \i in {1,2} \node[circle] (c\i) at (\i,-2) {\i};"
             r"\draw[->, red, dashed] (A 1) to[bend right=25] (b); \draw (b.south) -- (c1) -- (c2);",
             r"[box/.style={draw, minimum width=2cm}]")
-        self.assertEqual(d.notes, ["the line from b to c1 does not run from centre to centre"])
+        self.assertEqual((d.notes, d.free), ([], [("b", "c1")]))         # from its south, not from its centre
         self.assertEqual(d.scene["nodes"], [
             {"id": "a1", "shape": "rectangle", "x": 0, "y": 0, "minw": 20, "draw": "#000000", "label": LABEL},
-            {"id": "b", "shape": "rectangle", "x": 40, "y": 0, "minw": 20, "draw": "#000000",
+            {"id": "b", "shape": "rectangle", "x": 40.14, "y": 0, "minw": 20, "draw": "#000000",
              "fill": "#CCCCFF", "label": LABEL},
             {"id": "c1", "shape": "circle", "x": 10, "y": -20, "label": LABEL},
             {"id": "c2", "shape": "circle", "x": 20, "y": -20, "label": LABEL}])
         self.assertEqual(d.scene["edges"], [
             {"from": "a1", "to": "b", "arrow": "->", "endtip": "to", "bend": -25, "color": "#FF0000", "dashed": True},
-            {"from": "b", "to": "c1"}, {"from": "c1", "to": "c2"}])
+            {"from": "c1", "to": "c2"}])
+        self.assertEqual(len(d.scene["curves"]), 1)
 
     def test_label_on_the_right_turns_the_edge_around(self):
         d = self.draft(r"\node (a) at (0,0) {a}; \node (b) at (3,0) {b};"
@@ -719,18 +774,21 @@ class Probe(unittest.TestCase):
 
     def test_what_a_scene_cannot_say_is_noted(self):
         d = self.draft(r"\node[star, draw] (a) {a}; \node (b) at (3,0) {b};"
-                              r"\draw[loosely dotted] (a) -- (b); \draw (0,2) arc (0:90:1);")
+                              r"\draw[loosely dotted] (a) -- (b); \shade (0,2) rectangle (1,3);")
         self.assertEqual(len(d.notes), 3)
 
     def test_nothing_to_measure(self):
-        self.assertIsNone(self.draft(r"\draw (0,0) arc (0:90:1);"))
+        self.assertIsNone(self.draft(r"\path (0,0) arc (0:90:1);"))
         self.assertIsNone(probe_document("no document here"))
         self.assertIsNone(draft_scene("P/P/"))
 
     def test_the_example_in_the_prompt_is_true(self):
         d = probe_document(normalise_source(importer._EXAMPLE_SRC))
         self.assertEqual(importer._items(d), importer._EXAMPLE_ITEMS)
-        self.assertEqual(importer._fill(d.scene, importer._EXAMPLE_LABELS), importer._EXAMPLE)
+        drawn = importer._fill(d.scene, importer._EXAMPLE_LABELS)
+        drawn["nodes"] = [{k: round(v) if k in ("x", "y") else v for k, v in n.items()} for n in drawn["nodes"]]      # the model writes whole mm
+        self.assertEqual([e.pop("place", None) for e in drawn["edges"]], [None, "above"])      # nor is it asked where exactly
+        self.assertEqual(drawn, importer._EXAMPLE)
 
     def test_every_draft_is_a_valid_scene(self):
         for f in sorted((Path(__file__).parent / "corpus").glob("[0-9]*.tex")):

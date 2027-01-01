@@ -56,6 +56,8 @@ WIDTH = (0.05, 20) # pt, a line width that has no name
 BEND_MAX = 90      # degrees
 LOOSE = (0.1, 10)  # looseness of a bent edge; absent = 1, on a loop 8
 RADIUS = (0.1, 60) # pt, of round corners; `true` = 4, the TikZ default
+PLACES = {"above": "below", "below": "above", "left": "right", "right": "left"}      # of a label, and of the second one; absent = beside the line (auto)
+GAP = (0.1, 60)   # pt between a node and the end of a line
 SCALE = (0.2, 10)  # of a node with everything in it; absent = 1
 OPACITY = (1, 99)  # percent; absent = not transparent
 LABEL_MAX = 400    # characters
@@ -69,8 +71,8 @@ NAMED_INV = {name: hex6 for hex6, name in NAMED.items()}
 
 NODE_KEYS = frozenset({"id", "shape", "x", "y", "minw", "minh", "pad", "draw", "fill",
                        "textcolor", "width", "dashed", "dash", "double", "rounded", "aspect", "rotate", "scale", "opacity", "label"})
-EDGE_KEYS = frozenset({"from", "to", "arrow", "bend", "out", "in", "loose", "route", "rounded", "loop", "opacity", "color", "width",
-                       "dashed", "dash", "double", "starttip", "endtip", "label", "label2", "pos"})
+EDGE_KEYS = frozenset({"from", "to", "arrow", "bend", "out", "in", "loose", "route", "rounded", "loop", "gapstart", "gapend", "opacity", "color", "width",
+                       "dashed", "dash", "double", "starttip", "endtip", "label", "label2", "pos", "place"})
 
 # A line through given places, open or closed; drawn behind the nodes. Tension 0: straight pieces.
 # With `handles` each piece has its own: [x1, y1, x2, y2], or null for a straight one.
@@ -405,6 +407,9 @@ def _check_edge(p, w, e, ids, good):
             for g in ("bend", "route"):
                 if g in e:
                     p.append(f"{w}.{f}: not together with '{g}'")
+    for f in ("gapstart", "gapend"):
+        if f in e:
+            _num_in(p, f"{w}.{f}", e[f], *GAP)
     if "loose" in e:
         _num_in(p, f"{w}.loose", e["loose"], *LOOSE)
         if not {"bend", "out", "loop"} & set(e):
@@ -441,6 +446,11 @@ def _check_edge(p, w, e, ids, good):
         _label(p, f"{w}.label2", e["label2"])
         if "label" not in e:
             p.append(f"{w}.label2: needs 'label' -- it is the text on the other side")
+    if "place" in e:
+        if e["place"] not in [*PLACES]:
+            p.append(f"{w}.place: one of {tuple(PLACES)} (omit for beside the line)")
+        if "label" not in e:
+            p.append(f"{w}.place: needs 'label'")
     if "pos" in e:
         _int_in(p, f"{w}.pos", e["pos"], *POS)
         if e["pos"] == 50:
